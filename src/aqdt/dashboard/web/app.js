@@ -153,8 +153,18 @@
 
   // --- Monitor history popup: the monitor's observed and map values over the whole window ---
 
+  // drawn in CSS pixels at the width shown, so text and marks keep their sizes at every width;
   // pad: the first and last hours sit clear of the axis and its tick labels
-  const CHART = { width: 280, height: 150, left: 34, right: 8, top: 10, bottom: 22, pad: 6 };
+  const CHART = { maxWidth: 520, left: 46, right: 10, top: 12, bottom: 28, pad: 8 };
+  const POPUP_CHROME = 32; // the history popup's content margins and border, both sides
+  let chartWidth = CHART.maxWidth;
+
+  // the popup is at most 92% of the viewport wide and fits inside the map with 8 px either side;
+  // the chart takes its content width up to 520 px
+  function fitChartWidth() {
+    const room = Math.min(0.92 * window.innerWidth, map.getContainer().clientWidth - 16);
+    chartWidth = Math.floor(Math.min(CHART.maxWidth, room - POPUP_CHROME));
+  }
 
   // the monitor's entry in every hour of the window, null where the hour does not list it
   function monitorHistory(siteId) {
@@ -175,13 +185,15 @@
   }
 
   function chartX(i, n) {
-    const width = CHART.width - CHART.left - CHART.right - 2 * CHART.pad;
+    const width = chartWidth - CHART.left - CHART.right - 2 * CHART.pad;
     return CHART.left + CHART.pad + (n > 1 ? (i * width) / (n - 1) : width / 2);
   }
 
   function historyChart(history, label) {
     const n = history.length;
-    const { width, height, left, right, top, bottom } = CHART;
+    const { left, right, top, bottom } = CHART;
+    const width = chartWidth;
+    const height = Math.round(width / 2);
     const values = history.flatMap((m) => (m ? [m.obs, m.map_value] : []))
       .filter((v) => v !== null);
     const top_value = values.length ? Math.max(...values) : 0;
@@ -191,12 +203,12 @@
     const base = height - bottom;
     const parts = [
       `<svg class="history-chart" role="img" aria-label="${escapeHtml(label)}"` +
-        ` viewBox="0 0 ${width} ${height}" width="100%">`,
+        ` viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
       `<path d="M${left},${top}V${base}H${width - right}" fill="none" stroke="#909090"/>`,
       `<text class="y-max" x="${left - 4}" y="${top + 4}" text-anchor="end">` +
         `${top_value.toFixed(1)}</text>`,
       `<text class="y-min" x="${left - 4}" y="${base + 4}" text-anchor="end">0</text>`,
-      `<text class="y-label" transform="translate(9 ${(top + base) / 2}) rotate(-90)"` +
+      `<text class="y-label" transform="translate(12 ${(top + base) / 2}) rotate(-90)"` +
         ` text-anchor="middle">µg/m³</text>`,
       `<text class="x-start" x="${left}" y="${height - 4}">` +
         `${escapeHtml(easternDate.format(new Date(state.manifest.hours[0].hour)))}</text>`,
@@ -217,8 +229,8 @@
       if (!m || m.obs === null) return;
       const [cx, cy] = xy(i, m.obs).split(",");
       parts.push(m.qc_flags.length
-        ? `<circle class="obs flagged" cx="${cx}" cy="${cy}" r="3" fill="none"/>`
-        : `<circle class="obs" cx="${cx}" cy="${cy}" r="3" fill="#111111"/>`);
+        ? `<circle class="obs flagged" cx="${cx}" cy="${cy}" r="5" fill="none"/>`
+        : `<circle class="obs" cx="${cx}" cy="${cy}" r="5" fill="#111111"/>`);
     });
     const x = chartX(state.index, n).toFixed(1);
     parts.push(
@@ -235,7 +247,7 @@
     const name = any.name || siteId;
     const stats = historyStats(history);
     const label = `${name}: observed and map PM2.5 over the window. ${stats}`;
-    return `<div class="monitor-history">` +
+    return `<div class="monitor-history" style="width: ${chartWidth}px">` +
       `<h3 class="monitor-history-name">${escapeHtml(name)}</h3>` +
       historyChart(history, label) +
       `<p class="history-legend"><span class="legend-obs">● observed</span>` +
@@ -243,12 +255,34 @@
       `<p class="history-stats">${escapeHtml(stats)}</p></div>`;
   }
 
+  // @spec DASH-WEB-024
+  // Leaflet pans the popup into view clear of the zoom control: to the control's right where the
+  // map is wide enough for the popup to sit there, below it otherwise (as on a phone)
+  function historyPanPadding() {
+    const frame = map.getContainer().getBoundingClientRect();
+    const zoom = map.zoomControl.getContainer().getBoundingClientRect();
+    const right = zoom.right - frame.left + 8;
+    return frame.width >= right + chartWidth + POPUP_CHROME + 8
+      ? [right, 8]
+      : [8, zoom.bottom - frame.top + 8];
+  }
+
   // @spec DASH-WEB-020, DASH-WEB-021, DASH-WEB-022
   function openHistory(siteId) {
     const any = monitorHistory(siteId).find((m) => m);
     state.historySite = siteId;
+    fitChartWidth();
+    historyPopup.options.autoPanPaddingTopLeft = historyPanPadding();
     historyPopup.setLatLng([any.lat, any.lon]).setContent(historyContent(siteId));
     if (!historyPopup.isOpen()) historyPopup.openOn(map);
+  }
+
+  // @spec DASH-WEB-021
+  // a resized viewport redraws the open chart at its new width
+  function redrawHistory() {
+    if (!state.historySite || !historyPopup.isOpen()) return;
+    fitChartWidth();
+    historyPopup.setContent(historyContent(state.historySite));
   }
 
   // @spec DASH-WEB-023
@@ -477,10 +511,12 @@
     sensorLayer = L.layerGroup().addTo(map);
     monitorLayer = L.layerGroup().addTo(map);
     map.on("zoomend", placeLabels); // what is close on screen changes with the zoom
-    // the top-left padding keeps the popup clear of the zoom control when Leaflet pans to it
+    // openHistory sets the top-left pan padding that keeps the popup clear of the zoom control
     historyPopup = L.popup({
-      maxWidth: 280, minWidth: 200, autoPanPaddingTopLeft: [56, 8], className: "history-popup",
+      maxWidth: CHART.maxWidth, minWidth: 100, autoPanPaddingBottomRight: [8, 8],
+      className: "history-popup",
     });
+    window.addEventListener("resize", redrawHistory);
     map.on("popupclose", (event) => {
       if (event.popup === historyPopup) state.historySite = null;
     });

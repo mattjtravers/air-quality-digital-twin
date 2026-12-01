@@ -320,7 +320,8 @@ window, so a reader can tell a one-hour miss from a lasting bias. Everything in 
 the manifest's `monitors[]` entries for that `site_id` across `hours[]`:
 
 - A heading with the monitor's `name` (its `site_id` when the name is null).
-- A line chart in inline SVG, drawn by the page with no charting library. Its x axis spans every
+- A line chart in inline SVG, drawn by the page with no charting library, sized as § Popup size
+  gives. Its x axis spans every
   hour of the window in order, gap hours included, labelled with the first and last hours' dates
   in Eastern time. Its y axis runs from 0 to the largest value plotted, with `0` and that maximum
   (one decimal) as its tick labels and `µg/m³` as its axis label. On it:
@@ -346,8 +347,26 @@ The triangles take the keyboard: each is in the tab order with the role of a but
 accessible name `AirNow monitor {name}`, and Enter or Space opens its popup. Escape closes the
 popup and returns focus to the triangle that opened it. The chart carries `role="img"` and an
 accessible name that states the monitor, that it plots observed and map values over the window,
-and the statistics line, so a screen reader hears what a sighted reader reads off the chart. The
-popup fits within a 360 px viewport, the chart scaling to the popup's width.
+and the statistics line, so a screen reader hears what a sighted reader reads off the chart.
+
+**Popup size.** The chart is meant to be read, not glanced at, so its text and marks are drawn at
+sizes that hold up on a projector and on a phone held at arm's length:
+
+- The popup is at most 92% of the viewport wide (`min(92vw, …)`) and narrow enough to sit inside
+  the map with a small margin either side, and its chart takes the popup's content width up to
+  520 px. On a desktop the chart is 520 × 260 px; at a 360 px viewport it
+  narrows to fit and keeps the same 2 : 1 shape, so the popup stays within the map's height.
+- The chart is drawn at the width it is shown at: its SVG coordinate space is set in CSS pixels
+  from the width available when the popup opens, rather than drawn once and scaled. Its text and
+  marks therefore keep their sizes at every width: axis labels and tick labels 13 px, the observed
+  dots of radius 5 px with a 2 px outline, the map line 3 px wide, and the hour marker 2 px. The
+  legend and statistics below it are 14 px. When the viewport is resized while the popup is open,
+  the chart is redrawn at the new width.
+- When the popup opens, Leaflet pans the map to bring the whole popup into view, with padding that
+  keeps it clear of the zoom control. Where the map is wide enough for the popup to sit to the
+  zoom control's right, the padding clears the control horizontally; where it is not, as on a
+  phone, the padding clears it vertically, so the popup sits below the control and stays within
+  the viewport's width.
 
 **Freshness.** A line under the title reads `Latest hour 2:00 PM EST, updated 3:55 PM EST`,
 from `latest_hour` and `generated_at` in Eastern time, formatted as the hour label's times are. The page raises no alert about its age: an open page
@@ -424,6 +443,7 @@ creation, because only this one test depends on it.
 | Monitor label | Observed value, map value, and their difference as text, `*` and no difference when flagged | The reference value is the number a reader compares the surface with, and the map value beside it makes the comparison without reading colours. The asterisk keeps a flagged hour visible without hiding the value (flag, never drop), and a flagged hour gives no difference to trust. |
 | Displayed time | Eastern time only, through `Intl` with `America/New_York`, 12-hour clock with the zone's abbreviation | The twin covers the D.C. metro, whose readers keep Eastern time; the archive and manifest stay in UTC, and the page converts only for display. `America/New_York` lets the browser handle daylight saving, and the abbreviation tells apart the two 1 AM hours of the autumn change. |
 | Monitor history | A popup per monitor charting observed and map values over the window, with the window's mean difference, RMSE, and n, computed in the page from the manifest | One hour's difference cannot tell a passing miss from a lasting bias; the window's series and its summary can. The manifest already carries every hour's observation, map value, and difference, so the page needs only arithmetic over values it already shows, and the statistics cannot drift from the chart drawn beside them. Inline SVG draws a few dozen points without adding a library to load and pin. |
+| History chart size | Drawn at its shown width in CSS pixels, 520 × 260 px on a desktop and narrower at the same shape on a phone, with 13–14 px text | A chart drawn once and scaled shrinks its text with the popup, so a size readable on a desktop becomes unreadable at phone width; drawing in the pixels it is shown at fixes text and mark sizes at every width. The 2 : 1 shape keeps the phone popup inside a map 55% of the viewport tall. |
 | Uncertainty note | Fixed text in the Uncertainty legend and the About panel, from evaluation's holdout run (`aqdt evaluate holdout`) over its test window of Oct 26 – Nov 15, 2026 | The Uncertainty view draws kriging's standard deviation, which holdout testing found to be about half the full uncertainty; without the note a reader would take the shading for the whole range. The full figure comes from an on-demand evaluation, not from each build, so the page states it as a tested result with its test window rather than as a property of the hour shown. |
 | Label placement | In the page, greedy over four sides of the triangle, redone on each hour and zoom | Whether two labels collide depends on the zoom and on each label's text, which only the page knows. Four fixed sides keep each label beside its own triangle, so no leader line is needed to tell which value belongs to which monitor; manifest order makes the placement the same on every load. |
 | Leaflet delivery | cdnjs, version-pinned with an SRI hash | No build step and no vendored library to update, and the integrity hash makes the pinned file the only one the browser will run. |

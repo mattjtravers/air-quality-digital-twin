@@ -698,6 +698,101 @@ def test_monitor_triangles_take_the_keyboard_and_the_popup_is_labelled(browser, 
     page.close()
 
 
+_CHART_SIZES = """() => {
+  const svg = document.querySelector('.monitor-history svg.history-chart');
+  const box = svg.getBoundingClientRect();
+  const px = (el, prop) => parseFloat(getComputedStyle(el)[prop]);
+  const all = (sel) => [...svg.querySelectorAll(sel)];
+  return {
+    width: box.width,
+    height: box.height,
+    viewBox: svg.getAttribute('viewBox').split(' ').map(Number),
+    text: Math.min(...all('text').map((t) => px(t, 'fontSize'))),
+    radius: Math.min(...all('circle.obs').map((c) => parseFloat(c.getAttribute('r')))),
+    dotStroke: Math.min(...all('circle.obs').map((c) => px(c, 'strokeWidth'))),
+    line: Math.min(...all('polyline.map-line').map((l) => px(l, 'strokeWidth'))),
+    marker: px(svg.querySelector('.hour-marker'), 'strokeWidth'),
+    legend: px(document.querySelector('.monitor-history .history-legend'), 'fontSize'),
+    stats: px(document.querySelector('.monitor-history .history-stats'), 'fontSize'),
+  };
+}"""
+
+
+def _assert_readable(sizes: dict, width: float) -> None:
+    """The chart is drawn at its shown width, 2 : 1, with text and marks at their sizes."""
+    assert abs(sizes["width"] - width) <= 1, sizes
+    assert abs(sizes["height"] - sizes["width"] / 2) <= 1, sizes
+    # drawn in CSS pixels, not scaled: the coordinate space matches the box shown
+    assert abs(sizes["viewBox"][2] - sizes["width"]) <= 1, sizes
+    assert abs(sizes["viewBox"][3] - sizes["height"]) <= 1, sizes
+    assert sizes["text"] >= 13, sizes
+    assert sizes["radius"] >= 5 and sizes["dotStroke"] >= 2, sizes
+    assert sizes["line"] >= 3 and sizes["marker"] >= 2, sizes
+    assert sizes["legend"] >= 14 and sizes["stats"] >= 14, sizes
+
+
+# @spec DASH-TEST-002, DASH-WEB-021
+def test_history_chart_is_520_by_260_on_a_desktop_and_keeps_its_sizes_on_a_phone(
+    browser, served, site
+):
+    name = next(m["name"] for m in _history(_manifest(site), M2) if m)
+    page, errors = _open(browser, served, width=1280, height=900)
+    _triangle(page, name).click()
+    _assert_readable(page.evaluate(_CHART_SIZES), 520)
+
+    # resized while open: redrawn at the new width, the marker where it was
+    index = _marker_index(page)
+    page.set_viewport_size({"width": 480, "height": 900})
+    page.wait_for_timeout(300)
+    assert _history_popup(page).is_visible()
+    content = _history_popup(page).bounding_box()["width"]
+    assert content < 520
+    _assert_readable(page.evaluate(_CHART_SIZES), content)
+    assert _marker_index(page) == index
+    assert errors == []
+    page.close()
+
+    page, errors = _open(browser, served, width=360, height=740)
+    _triangle(page, name).click()
+    content = _history_popup(page).bounding_box()["width"]
+    _assert_readable(page.evaluate(_CHART_SIZES), content)
+    assert errors == []
+    page.close()
+
+
+def _overlaps(a: dict, b: dict) -> bool:
+    return not (
+        a["x"] + a["width"] <= b["x"] or b["x"] + b["width"] <= a["x"]
+        or a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"]
+    )
+
+
+# @spec DASH-TEST-002, DASH-WEB-024
+@pytest.mark.parametrize("width, height", [(1280, 900), (360, 740)])
+def test_the_history_popup_pans_into_the_map_clear_of_the_zoom_control(
+    browser, served, site, width, height
+):
+    manifest = _manifest(site)
+    names = sorted({m["name"] for h in manifest["hours"] for m in h["monitors"]})
+    page, errors = _open(browser, served, width=width, height=height)
+    for name in names:
+        _triangle(page, name).dispatch_event("click")  # some monitors lie outside the view
+        page.wait_for_timeout(400)  # Leaflet pans the map to bring the popup into view
+        popup = page.locator(".leaflet-popup").bounding_box()
+        frame = page.locator("#map").bounding_box()
+        zoom = page.locator(".leaflet-control-zoom").bounding_box()
+        assert popup["width"] <= 0.92 * width, (name, popup)
+        assert popup["x"] >= frame["x"] and popup["y"] >= frame["y"], (name, popup, frame)
+        assert popup["x"] + popup["width"] <= frame["x"] + frame["width"], (name, popup, frame)
+        assert popup["y"] + popup["height"] <= frame["y"] + frame["height"], (name, popup, frame)
+        assert not _overlaps(popup, zoom), (name, popup, zoom)
+        assert popup["x"] >= 0 and popup["x"] + popup["width"] <= width, (name, popup)
+        page.keyboard.press("Escape")
+        _assert_closed(page)
+    assert errors == []
+    page.close()
+
+
 UNCERTAINTY_NOTE = (
     "Shading shows kriging uncertainty only. In testing, the full 95% range was about ±4 µg/m³ "
     "(see About)."
