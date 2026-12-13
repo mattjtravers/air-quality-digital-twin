@@ -23,8 +23,8 @@ a popup for each monitor that charts its observed values against the surface ove
 
 ## Results
 
-Test window October 26 – November 15, 2026, scored against the held-out AirNow monitors; nothing
-was re-estimated after the October 1–25 development window. Details in Sections 7–9 of the
+Test window October 26 – November 15, 2026, scored against the held-out AirNow monitors; all
+settings were frozen after the October 1–25 development window. Details in Sections 7–9 of the
 [final report](docs/report/Final_Report.pdf).
 
 - **RMSE 2.59 µg/m³** [95% CI 2.24–2.98], bias 0.00, R² 0.53 (4,194 unflagged monitor-hours).
@@ -111,7 +111,8 @@ legend gives the full 95% range of about ±4 µg/m³. The Estimate colour scale 
 Built with [Linked-Intent Development](https://github.com/jszmajda/lid): every change flows from
 the design docs to EARS requirements, then tests, then code, with each test and function citing
 the requirements it implements. Tests were written first; CI runs lint and 750+ tests on every
-push. Dependencies are managed with [uv](https://docs.astral.sh/uv/).
+push (the final report's 800+ included tests for an unused PostGIS layer, since removed).
+Dependencies are managed with [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync --all-groups
@@ -121,8 +122,9 @@ uv run pytest
 
 ## Tech stack
 
-- **Python 3.12**, uv, PyKrige, NumPy, SciPy, pandas, GeoPandas, Shapely, pyproj, rasterio,
-  PyArrow (GeoParquet), Pydantic, Pandera, httpx, fsspec/s3fs
+- **Python 3.12** (pipeline; the Lambda dispatcher runs 3.13), uv, PyKrige, NumPy, SciPy,
+  pandas, GeoPandas, Shapely, pyproj, rasterio, PyArrow (GeoParquet), Pydantic, Pandera, httpx,
+  fsspec/s3fs
 - **Evaluation:** scikit-learn, SHAP, Matplotlib
 - **AWS:** S3, EventBridge Scheduler, Lambda, Secrets Manager, IAM, CloudWatch, SAM
 - **GitHub:** Actions, Pages, Codespaces
