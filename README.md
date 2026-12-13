@@ -101,8 +101,8 @@ legend gives the full 95% range of about ±4 µg/m³. The Estimate colour scale 
 
 ## Documents
 
-- [Final report](docs/report/Final_Report.pdf) (37 pages)
-- [Presentation slides](docs/report/AQ_Digital_Twin_Slides.pdf) (14 pages)
+- [Final report](docs/report/Final_Report.pdf)
+- [Presentation slides](docs/report/AQ_Digital_Twin_Slides.pdf)
 - [High-level design](docs/high-level-design.md), with one design doc and requirements file per
   component under [`docs/intent/`](docs/intent/)
 
