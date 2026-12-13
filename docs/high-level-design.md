@@ -12,8 +12,7 @@ regulatory measurements.
 
 Neither source alone gives a trustworthy, spatially continuous picture of PM2.5 across the metro.
 A digital twin that fuses them — dense-but-noisy sensors calibrated against sparse-but-trusted
-monitors, on a surface that can later be driven forward by NOAA HRRR wind and boundary-layer fields
-— would.
+monitors, on a continuous surface that states its own uncertainty — would.
 
 The project is built incrementally as weekly assignments for GGS 590 (Digital Twins, George Mason
 University). Each increment must land as a coherent, tested, reproducible step.
@@ -33,14 +32,11 @@ The twin is a pipeline of data assets, each derived from the ones before it:
    observations, with the kriging variance beside it as a direct measure of the surface's
    uncertainty. A regression term (external drift on covariates) is a later refinement of the
    same layer.
-5. **Transport** (future) uses HRRR wind and boundary-layer fields to advect the surface forward
-   as a short-range forecast.
-6. **Evaluation** scores the surface against held-out reference monitors.
+5. **Evaluation** scores the surface against held-out reference monitors.
 
 Layers 1–3 are implemented for PurpleAir and AirNow, together with the scheduled runs that feed
-them. Layer 4 has its own leaf design, beginning with ordinary kriging. Layer 6 has its own leaf
-design, an on-demand assessment of the stored surfaces and their uncertainty. Layer 5 is designed
-at this level only so that the earlier layers do not foreclose it.
+them. Layer 4 has its own leaf design, ordinary kriging. Layer 5 has its own leaf design, an
+on-demand assessment of the stored surfaces and their uncertainty.
 
 ### Idempotent, time-windowed batch
 
@@ -59,7 +55,7 @@ step a ready-made asset for a workflow orchestrator once backfills and lineage a
 Where EPA, NOAA, or the atmospheric-science community has an established method or format, the
 project uses it rather than inventing one: EPA's PurpleAir correction and channel-agreement criteria
 (Barkjohn et al. 2021), AQS site identifiers, GeoParquet for point observations,
-Cloud-Optimized GeoTIFF and CF-convention NetCDF/Zarr for gridded fields. Every stored artifact must be readable by
+Cloud-Optimized GeoTIFF for gridded fields. Every stored artifact must be readable by
 standard GIS and scientific tooling (QGIS, GeoPandas, xarray) without this project's code.
 
 ## Target Users
@@ -70,7 +66,7 @@ standard GIS and scientific tooling (QGIS, GeoPandas, xarray) without this proje
 - **A reviewer or collaborator from an air-quality or GIS background**: needs to open the archive
   in familiar tools and see raw values, QC flags, and provenance without
   reading Python.
-- **Downstream pipeline stages** (calibration, fusion, transport): need a canonical observation
+- **Downstream pipeline stages** (calibration, fusion, evaluation): need a canonical observation
   schema with precise coordinates, stable source identifiers, timestamps, raw values, and QC flags,
   so that spatial joins and distance-aware matching are straightforward.
 
@@ -149,7 +145,6 @@ flowchart LR
     subgraph sources [External sources]
         PA[PurpleAir API v1<br/>/sensors, bbox]
         AN[AirNow API<br/>/aq/data, BBOX, hourly]
-        HR[NOAA HRRR<br/>GRIB2 — future]
     end
 
     subgraph ingest [Ingestion + QC]
@@ -179,11 +174,6 @@ flowchart LR
         DSH[Dashboard<br/>static site, GitHub Pages]
     end
 
-    subgraph future [Later increments]
-        TRN[Transport<br/>HRRR-driven]
-        ZR[(Zarr / NetCDF<br/>gridded fields)]
-    end
-
     LAM -.->|workflow_dispatch API| SCH
     SCH -.->|triggers| PAI
     SCH -.->|triggers| ANI
@@ -198,7 +188,6 @@ flowchart LR
     MAP --> EVL
     ARC --> DSH
     MAP --> DSH
-    HR --> ZR --> TRN
 ```
 
 ### Components
@@ -255,9 +244,6 @@ an animation of the recent hours on a basemap, with the estimate and its uncerta
 Maps' fixed scales and the monitors and sensors of each hour beside them. It is rebuilt whole
 from the archive on a schedule shortly after each fusion run, reads the archive only, and holds
 no state of its own, so it can be regenerated at any time like every other derived artifact.
-
-**Transport** — a later increment, a separate component following the same pattern: read from the
-archive, write products back to it. Named here so the store's schema is designed for it.
 
 ### Data flow per run
 
@@ -330,8 +316,6 @@ EARS prefix.
 | `maps` | `MAP` | the shared surface renderer, its fixed colour scales and markers |
 | `dashboard` | `DASH` | the static site build, its manifest and frames, and the front end |
 
-A later increment adds a `transport` leaf beside these.
-
 ## Key Design Decisions
 
 ### Execution model: idempotent time-windowed batch, triggered by AWS EventBridge, executed by GitHub Actions
@@ -350,7 +334,7 @@ small Lambda that calls GitHub's `workflow_dispatch` REST API for the matching w
 path and it is the reliable one.
 
 Every consumer works at an hourly time step — AirNow reports hourly, calibration pairs sensors
-with monitors by the hour, and the fused surface and HRRR transport fields are hourly — so
+with monitors by the hour, and the fused surface is hourly — so
 PurpleAir is sampled once an hour and no consumer needs its two-minute native cadence. The
 snapshot is taken at the middle of the hour: for a concentration varying smoothly across the hour,
 the mid-hour reading is the best single estimate of the hourly mean, and it sits furthest from both
@@ -407,8 +391,7 @@ directly rather than registering them with a framework.
 ### Fusion is observational; no dispersion baseline
 
 The reference architecture (O'Regan et al. 2026) fuses sensors and monitors on top of a physical
-dispersion model's baseline surface. This project has no such model — HRRR supplies transport
-fields, not a concentration prior — and the fusion layer is designed to work from observations
+dispersion model's baseline surface. This project has no such model, and the fusion layer is designed to work from observations
 alone. Scoping in a simple emissions proxy is a possible later decision, not a design assumption.
 
 The surface is kriged from calibrated PurpleAir values only. The AirNow reference monitors are
@@ -452,7 +435,7 @@ nested API payloads and cannot export JSON Schema.
 
 A gridded surface is a raster, and it is stored as one: each hour's fused surface is a
 Cloud-Optimized GeoTIFF in the archive, which QGIS and GDAL stream directly from S3 and xarray
-opens through rioxarray; HRRR inputs are CF-convention NetCDF or Zarr. Per-surface metadata —
+opens through rioxarray. Per-surface metadata —
 each hour's variogram fit and the location of its raster — is a GeoParquet product beside the
 observations, so which hours have surfaces and how well they were fitted is a table read while the
 cells stay in the raster.
@@ -520,7 +503,5 @@ model-quality objectives.
 - O'Regan et al. (2026). Fusion of PurpleAir sensors, regulatory monitors, and the EPISODE
   dispersion model via regression kriging for Cork, Ireland. *Environment International.*
   Reference architecture; deviations recorded under Key Design Decisions.
-- NOAA HRRR (High-Resolution Rapid Refresh) — wind and boundary-layer fields for the transport
-  layer.
 - FAIRMODE model-quality objectives — evaluation standard for the fusion layer.
-- GeoParquet specification; CF (Climate and Forecast) metadata conventions.
+- GeoParquet specification; Cloud-Optimized GeoTIFF specification.

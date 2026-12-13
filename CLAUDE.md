@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project state
 
 An air quality digital twin for the Washington, D.C. metro: PurpleAir low-cost sensors fused with
-EPA AirNow reference monitors, with NOAA HRRR transport fields in a later phase. Built
+EPA AirNow reference monitors, kriged into an hourly PM2.5 surface with its uncertainty. Built
 incrementally as weekly assignments; each increment lands as a coherent, tested step.
 
 The HLD (`docs/high-level-design.md`) and ten leaf LLDs under `docs/intent/` —

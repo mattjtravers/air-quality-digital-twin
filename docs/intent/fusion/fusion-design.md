@@ -8,7 +8,7 @@ prefix: FUS
 ## Context and Design Philosophy
 
 Calibration leaves the twin with PM2.5 on the reference monitors' scale at a hundred-odd scattered
-PurpleAir sites. Mapping, exposure estimates, and transport all need a value *everywhere* in the
+PurpleAir sites. Mapping and exposure estimates both need a value *everywhere* in the
 metro, and a statement of how far to trust it. Fusion turns each hour's calibrated sensor values
 into a continuous surface on a fixed grid, with the kriging variance beside it as a direct,
 per-cell measure of uncertainty.

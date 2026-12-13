@@ -1,6 +1,6 @@
 [project]
 name = "air-quality-digital-twin"
-version = "0.1.0"
+version = "1.0.0"
 description = "Air quality digital twin"
 readme = "README.md"
 requires-python = ">=3.11"
