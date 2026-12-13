@@ -159,7 +159,7 @@ is the value calibration treats as truth.
 
 ## Run
 
-`ingest_airnow(settings, archive_uri, start, end, conn=None) -> IngestSummary`:
+`ingest_airnow(settings, archive_uri, start, end) -> IngestSummary`:
 
 1. Extend the window backwards by `flatline_hours − 1` hours to `[start − (flatline_hours − 1) h, end)`;
    fetch in 24-hour chunks.
@@ -168,8 +168,7 @@ is the value calibration treats as truth.
 4. Apply QC per site over the whole fetched series; build `Observation` records for the hours in
    `[start, end)`, and a `Site` for each site that has one.
 5. Write sites then observations to the store.
-6. If a PostGIS connection was given, load the partitions just written (`load_partitions`).
-7. Return the summary.
+6. Return the summary.
 
 `start` and `end` are explicit, tz-aware UTC, truncated to the hour, and bound the half-open
 window `[start, end)`; a naive datetime fails validation. The caller chooses the window — a

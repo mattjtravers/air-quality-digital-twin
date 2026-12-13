@@ -1,7 +1,7 @@
-"""Product definitions: how any archive product is partitioned, keyed, validated, and loaded.
+"""Product definitions: how any archive product is partitioned, keyed, and validated.
 
 Every product in the project — observations, sites, and each downstream component's outputs —
-is one ``Product``. The registry (``aqdt.registry.PRODUCTS``) lists them in load order.
+is one ``Product``.
 """
 
 from __future__ import annotations
@@ -9,15 +9,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import pandera.pandas as pa
 
 from aqdt.observation_store.frames import ObservationsFrame, SitesFrame
-
-SQL_DIR = Path(__file__).parent / "sql"
 
 
 # @spec OBS-ARCHIVE-014
@@ -36,8 +33,6 @@ class Product:
     key_cols: list[str]
     frame_model: type[pa.DataFrameModel]
     filename: str
-    table: str
-    sql_dir: Path | None
 
     @property
     def has_geometry(self) -> bool:
@@ -65,8 +60,6 @@ SITES = Product(
     key_cols=["site_id"],
     frame_model=SitesFrame,
     filename="sites.parquet",
-    table="sites",
-    sql_dir=SQL_DIR,
 )
 
 OBSERVATIONS = Product(
@@ -78,6 +71,4 @@ OBSERVATIONS = Product(
     key_cols=["site_id", "observed_at"],
     frame_model=ObservationsFrame,
     filename="observations.parquet",
-    table="observations",
-    sql_dir=SQL_DIR,
 )

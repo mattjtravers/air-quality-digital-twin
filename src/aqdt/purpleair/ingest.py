@@ -9,7 +9,6 @@ import httpx
 from pydantic import ValidationError
 
 from aqdt.observation_store.archive import write_observations, write_sites
-from aqdt.observation_store.postgis import load_partitions
 from aqdt.observation_store.schemas import (
     IngestSummary,
     Observation,
@@ -62,10 +61,9 @@ def _records(row: dict[str, Any], record: PurpleAirSensorRecord) -> tuple[Site, 
 def ingest_purpleair(
     settings: PurpleAirSettings,
     archive_uri: str,
-    conn: Any = None,
     transport: httpx.BaseTransport | None = None,
 ) -> IngestSummary:
-    """Fetch one snapshot, write sites then observations, load PostGIS when ``conn`` is given.
+    """Fetch one snapshot, write sites then observations to the archive.
 
     Each sensor yields at most one observation keyed by its ``last_seen``; sensors are not
     de-duplicated within a snapshot, so a repeated ``sensor_index`` fails at the store's
@@ -89,8 +87,6 @@ def ingest_purpleair(
     if observations:
         partitions += write_sites(sites, archive_uri)
         partitions += write_observations(observations, archive_uri)
-    if conn is not None:
-        load_partitions(conn, archive_uri, partitions)
 
     flagged: Counter[QcFlag] = Counter(flag for obs in observations for flag in obs.qc_flags)
     return IngestSummary(

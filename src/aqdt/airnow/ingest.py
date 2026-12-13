@@ -16,7 +16,6 @@ from aqdt.airnow.models import AirNowRow, AirNowSettings
 from aqdt.airnow.qc import flags_for_site
 from aqdt.airnow.sites import site_id_for, source_native_id
 from aqdt.observation_store.archive import write_observations, write_sites
-from aqdt.observation_store.postgis import load_partitions
 from aqdt.observation_store.schemas import (
     IngestSummary,
     Observation,
@@ -101,7 +100,6 @@ def ingest_airnow(
     archive_uri: str,
     start: datetime,
     end: datetime,
-    conn: Any = None,
     transport: httpx.BaseTransport | None = None,
 ) -> IngestSummary:
     """Ingest the half-open window ``[start, end)``.
@@ -152,8 +150,6 @@ def ingest_airnow(
     if observations:
         partitions += write_sites(sites, archive_uri)
         partitions += write_observations(observations, archive_uri)
-    if conn is not None:
-        load_partitions(conn, archive_uri, partitions)
 
     flagged: Counter[QcFlag] = Counter(flag for obs in observations for flag in obs.qc_flags)
     return IngestSummary(

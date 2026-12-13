@@ -1094,7 +1094,7 @@ never evaluate, so their environments do not install them.
 | Decision | Chosen | Rationale |
 |----------|--------|-----------|
 | What is scored | The stored raster's cell at each monitor | Evaluation describes the product consumers use; the cell value is what QGIS or rioxarray returns for that location. |
-| Evaluation's outputs | A report directory outside the archive | An assessment of the pipeline's products, regenerated on demand as the archive grows; it is not served from PostGIS and nothing downstream reads it. |
+| Evaluation's outputs | A report directory outside the archive | An assessment of the pipeline's products, regenerated on demand as the archive grows; nothing downstream reads it. |
 | Reference value | AirNow `pm25_raw` | The same value calibration fits against, so the check is on the scale the surface claims to be on. |
 | Flagged monitor hours | Excluded from the headline, reported in the `all` subset | A flagged value is untrusted by the project's own QC, but hiding it would hide how much the exclusion matters. |
 | Fit covariance source | Rebuilt from the archive with calibration's own pair construction | Keeps evaluation read-only and the fits product unchanged while the uncertainty model is being validated. |

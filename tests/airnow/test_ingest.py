@@ -172,24 +172,10 @@ def test_entry_point_runs_end_to_end(settings, archive_uri):
 
 
 # @spec AN-RUN-001
-def test_conn_triggers_load_of_written_partitions(settings, archive_uri, monkeypatch):
-    loaded = []
-
-    def fake_load(conn, uri, uris):
-        loaded.append((conn, uri, list(uris)))
-
-    monkeypatch.setattr(ingest_module, "load_partitions", fake_load)
-    conn = object()
-    summary, _, _, _ = run(settings, archive_uri, load("clean"), hour(10), hour(14), conn=conn)
-    assert loaded == [(conn, archive_uri, summary.partitions)]
-
-
-# @spec AN-RUN-001
-def test_without_conn_nothing_is_loaded(settings, archive_uri, monkeypatch):
-    monkeypatch.setattr(
-        ingest_module, "load_partitions", lambda *a, **k: pytest.fail("must not load")
-    )
-    run(settings, archive_uri, load("clean"), hour(10), hour(14))
+def test_summary_names_the_archive_partitions_written(settings, archive_uri):
+    summary, _, _, _ = run(settings, archive_uri, load("clean"), hour(10), hour(14))
+    assert summary.partitions
+    assert all(uri.startswith(archive_uri) for uri in summary.partitions)
 
 
 # @spec AN-RUN-004

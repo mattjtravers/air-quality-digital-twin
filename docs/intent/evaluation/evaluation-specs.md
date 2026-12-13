@@ -17,7 +17,7 @@ anomaly), `INFL` (sensor influence at a hotspot), `HOLD` (development and test w
 
 ## Inputs
 
-- [x] **EVAL-IN-001**: When evaluating a window, evaluation shall read every input from the archive through the observation store's `read_partitioned`, `read_observations`, `read_sites`, and `partition_objects`, and the surface rasters by their `surface_uri`, and shall not read from PostGIS.
+- [x] **EVAL-IN-001**: When evaluating a window, evaluation shall read every input from the archive through the observation store's `read_partitioned`, `read_observations`, `read_sites`, and `partition_objects`, and the surface rasters by their `surface_uri`.
 - [x] **EVAL-IN-002**: Evaluation shall write nothing to the archive.
 - [x] **EVAL-IN-003**: Evaluation shall require the window's `start` and `end` to be timezone-aware, convert each to UTC and truncate it to the hour, evaluate the hours `H` with `start <= H < end`, and fail with a validation error if either is naive or `end <= start` after truncation.
 - [x] **EVAL-IN-004**: Evaluation shall read the AirNow observations over `[start − 1 h, end + 1 h)` and form matchups only from those at hours inside the window.
@@ -155,7 +155,7 @@ anomaly), `INFL` (sensor influence at a hotspot), `HOLD` (development and test w
 ## Settings and Tests
 
 - [x] **EVAL-CFG-001**: Evaluation shall define `EvaluationSettings` (Pydantic settings) with `mc_hours` (`AQDT_EVAL_MC_HOURS`, default 24), `mc_draws` (`AQDT_EVAL_MC_DRAWS`, default 500), `lomo_hours` (`AQDT_EVAL_LOMO_HOURS`, default 6), and `seed` (`AQDT_EVAL_SEED`, default 0), each optional, failing validation naming the setting when `mc_hours` or `mc_draws` is below 1 or `lomo_hours` or `seed` is negative.
-- [x] **EVAL-CFG-002**: Evaluation tests shall run against a temporary local archive populated from small synthetic frames and rasters and shall require neither a network connection nor PostGIS.
+- [x] **EVAL-CFG-002**: Evaluation tests shall run against a temporary local archive populated from small synthetic frames and rasters and shall require neither a network connection nor any other service.
 
 ## Leave One Monitor Out
 

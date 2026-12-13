@@ -62,7 +62,7 @@ range is matched to nothing and receives the pooled fit.
 
 Distances are computed in Python (GeoPandas, projected to EPSG:26918 / UTM zone 18N, which covers
 the D.C. metro with negligible distortion) so the step is a pure function of the archive and runs
-in tests without PostGIS.
+in tests without any service.
 
 ## Fitting
 
@@ -109,7 +109,7 @@ directly.
 
 ## Runs
 
-- `fit_calibrations(archive_uri, as_of, settings, conn=None) -> list[CalibrationFit]` —
+- `fit_calibrations(archive_uri, as_of, settings) -> list[CalibrationFit]` —
   aggregate the fitting window and write its `SensorHourly` rows, match, fit, write fits.
 - `calibration_pairs(hourly, monitors, sites, settings) -> CalibrationPairs` — the matching and
   the pairs a fit is computed from, without fitting: for every `low_cost_sensor` site its match
@@ -117,14 +117,12 @@ directly.
   pooled pairs (the union of accepted sensors' pairs, each tagged with its sensor and hour).
   Fitting is OLS over these pairs, so a consumer that needs more than the recorded diagnostics —
   evaluation's parameter covariance — rebuilds exactly the pairs a fit used.
-- `apply_calibrations(archive_uri, start, end, settings, conn=None) -> frame` — aggregate the
+- `apply_calibrations(archive_uri, start, end, settings) -> frame` — aggregate the
   half-open window `[start, end)` and write its `SensorHourly` rows, apply the applicable fits,
   write `CalibratedHourly`.
 
 Both runs write the `SensorHourly` rows they aggregate, so the product is complete for every
-window either run has touched. Given a PostGIS connection, each run ends by loading the
-partitions it wrote through the store's `load_partitions`; without one it touches the archive
-only. `as_of`, `start`, and `end` must be tz-aware; each is converted to UTC and truncated to
+window either run has touched. Each run touches the archive only. `as_of`, `start`, and `end` must be tz-aware; each is converted to UTC and truncated to
 the hour before use, and a naive value or `end ≤ start` fails validation. A fitting window with no trusted,
 corrected sensor observation is a successful run that writes every sensor as `uncalibrated` —
 the absence of a fit is itself a recorded fact.
@@ -143,8 +141,7 @@ value for any of them fails validation naming the setting.
 
 ## Storage
 
-Products are written to the archive under `calibration/` and loaded into PostGIS beside the
-observation tables:
+Products are written to the archive under `calibration/`, beside the observations:
 
 ```
 {archive_uri}/calibration/
@@ -154,12 +151,7 @@ observation tables:
 ```
 
 Each product is an observation-store `Product` (prefix, partition key, merge key, frame model,
-file name, table, SQL directory) registered in `aqdt.registry.PRODUCTS` after `sites` and
-`observations`. That registration is all the PostGIS layer needs: `apply_schema` creates
-`sensor_hourly`, `calibration_fits`, and `calibrated_hourly` from the SQL files under
-`src/aqdt/calibration/sql/` (each keyed as the product is, with `site_id` referencing `sites`),
-`load_partitions` loads them after a run, and `rebuild` reloads them. Calibration never writes
-to PostGIS itself. Each product has a Pydantic record model and a Pandera frame model under
+file name) written through the store's `write_partitioned`. Each product has a Pydantic record model and a Pandera frame model under
 `aqdt.calibration.schemas` / `frames`, held to the same conformance test as the observation
 schemas.
 
@@ -174,7 +166,6 @@ src/aqdt/calibration/
   matching.py   # match_references
   fit.py        # calibration_pairs, fit_calibrations
   apply.py      # apply_calibrations
-  sql/          # sensor_hourly, calibration_fits, calibrated_hourly tables
 tests/calibration/
 ```
 
@@ -191,7 +182,7 @@ tests/calibration/
 | Pooled-fit gate | Same `slope > 0` as per-sensor fits | A negative network-wide slope is as meaningless as a negative per-sensor one; serving it would calibrate every fallback sensor backwards. |
 | Fit-age cap when applying | None; `fit_as_of` recorded | A stale fit is a better estimate than none, and the row says how stale it is; a cap would silently drop sensors during any gap in fit runs. |
 | Hourly aggregation minimum | None; `n_snapshots` recorded | Snapshot density reflects ingestion cadence, not sensor quality; consumers can filter on the count. |
-| Distance computation | GeoPandas in EPSG:26918 | Keeps calibration a pure function of the archive, runnable and testable without a database; PostGIS remains the serving layer for the results. |
+| Distance computation | GeoPandas in EPSG:26918 | Keeps calibration a pure function of the archive, runnable and testable without any service. |
 | Refit cadence | Daily | Sensor drift is slow; daily refits track it while keeping the fit history readable. |
 | Window length | 30 days | Long enough for the pair count and for a range of concentrations; short enough to follow drift. Tunable. |
 

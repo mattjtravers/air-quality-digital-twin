@@ -20,7 +20,7 @@ Principles:
    is carried over from the previous build or the previous deployment, so a build is a pure
    function of the archive state and its window, and any build can be repeated.
 2. **The archive, and nothing else.** The build reads archive products through the store's
-   primitives. It opens no PostGIS connection and calls no source API, so a rebuild costs no
+   primitives. It calls no source API, so a rebuild costs no
    PurpleAir points and runs where the scheduled runs run.
 3. **Time never skips.** Every hour in the window appears, in order. An hour without a surface is
    still a step on the timeline, labelled with why it has none, so a gap in the twin is visible as

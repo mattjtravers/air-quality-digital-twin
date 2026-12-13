@@ -1,4 +1,4 @@
-# @spec PIPE-SCHED-001, PIPE-SCHED-007, PIPE-SCHED-008, PIPE-SCHED-009, PIPE-SCHED-010
+# @spec PIPE-SCHED-001, PIPE-SCHED-008, PIPE-SCHED-009, PIPE-SCHED-010
 # @spec PIPE-SCHED-013, PIPE-SCHED-014, PIPE-SCHED-015, PIPE-CFG-001
 # Dispatched by an AWS EventBridge schedule (infra/dispatch) five minutes after fuse, or by hand;
 # there is no other trigger. Rebuilds the whole site from the archive and publishes it to Pages.

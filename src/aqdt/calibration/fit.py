@@ -20,7 +20,6 @@ from aqdt.observation_store.archive import (
     read_sites,
     write_partitioned,
 )
-from aqdt.observation_store.postgis import load_partitions
 from aqdt.observation_store.schemas import Source
 
 
@@ -207,10 +206,10 @@ def fit_sensors(
 
 # @spec CAL-RUN-001, CAL-RUN-003, CAL-RUN-004, CAL-RUN-005, CAL-RUN-006, CAL-IN-002, CAL-IN-003
 def fit_calibrations(
-    archive_uri: str, as_of: datetime, settings: CalibrationSettings, conn: Any = None
+    archive_uri: str, as_of: datetime, settings: CalibrationSettings
 ) -> list[CalibrationFit]:
     """Aggregate the fitting window ``[as_of − window_days, as_of)``, write its ``SensorHourly``
-    rows, match, fit, write the fits, and — given ``conn`` — load what was written."""
+    rows, match, fit, and write the fits."""
     as_of = hour_bound(as_of, "as_of")
     window_start = as_of - timedelta(days=settings.window_days)
     sensors = read_observations(archive_uri, source=Source.purpleair, start=window_start, end=as_of)
@@ -218,9 +217,7 @@ def fit_calibrations(
     sites = read_sites(archive_uri)
 
     hourly = aggregate_hourly(sensors)
-    partitions = write_partitioned(hourly, archive_uri, SENSOR_HOURLY)
+    write_partitioned(hourly, archive_uri, SENSOR_HOURLY)
     fits = fit_sensors(hourly, monitors, sites, as_of, settings)
-    partitions += write_partitioned(records_to_frame(fits, CalibrationFit), archive_uri, FITS)
-    if conn is not None:
-        load_partitions(conn, archive_uri, partitions)
+    write_partitioned(records_to_frame(fits, CalibrationFit), archive_uri, FITS)
     return fits

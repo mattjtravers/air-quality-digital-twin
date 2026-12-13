@@ -58,8 +58,8 @@ step a ready-made asset for a workflow orchestrator once backfills and lineage a
 
 Where EPA, NOAA, or the atmospheric-science community has an established method or format, the
 project uses it rather than inventing one: EPA's PurpleAir correction and channel-agreement criteria
-(Barkjohn et al. 2021), AQS site identifiers, GeoParquet for point observations, PostGIS for spatial
-query, Cloud-Optimized GeoTIFF and CF-convention NetCDF/Zarr for gridded fields. Every stored artifact must be readable by
+(Barkjohn et al. 2021), AQS site identifiers, GeoParquet for point observations,
+Cloud-Optimized GeoTIFF and CF-convention NetCDF/Zarr for gridded fields. Every stored artifact must be readable by
 standard GIS and scientific tooling (QGIS, GeoPandas, xarray) without this project's code.
 
 ## Target Users
@@ -68,7 +68,7 @@ standard GIS and scientific tooling (QGIS, GeoPandas, xarray) without this proje
   independently testable, re-runnable, and inspectable, so that a week's work is a clean,
   demonstrable slice.
 - **A reviewer or collaborator from an air-quality or GIS background**: needs to open the archive
-  or the PostGIS tables in familiar tools and see raw values, QC flags, and provenance without
+  in familiar tools and see raw values, QC flags, and provenance without
   reading Python.
 - **Downstream pipeline stages** (calibration, fusion, transport): need a canonical observation
   schema with precise coordinates, stable source identifiers, timestamps, raw values, and QC flags,
@@ -84,10 +84,8 @@ standard GIS and scientific tooling (QGIS, GeoPandas, xarray) without this proje
   unflagged.
 - AirNow site identifiers are normalized so that 100% of sites join to a single canonical site
   record.
-- Re-running ingestion for the same time window is idempotent: the archive and the PostGIS tables
-  are unchanged.
-- The PostGIS serving layer is rebuildable from the archive with one command, and a fresh Codespace
-  reaches a working, populated state from `postCreateCommand` alone.
+- Re-running ingestion for the same time window is idempotent: the archive is unchanged.
+- A fresh Codespace reaches a working state from `postCreateCommand` alone.
 - The observation schema carries everything the calibration layer needs for distance-aware
   matching: WGS84 coordinates at full source precision, source identity, timestamp, humidity,
   raw PM2.5 per channel.
@@ -111,9 +109,8 @@ standard GIS and scientific tooling (QGIS, GeoPandas, xarray) without this proje
   (short plumes, within-hour variability) is not captured.
 - **No workflow orchestrator yet.** Scheduled runs are dispatched directly and wrapped by nothing;
   Dagster is the intended target once backfills and lineage across a running pipeline are needed.
-- **No gridded data in PostGIS.** Fused surfaces are stored as Cloud-Optimized GeoTIFFs and HRRR
-  fields as CF-convention NetCDF/Zarr, both in the archive; PostGIS holds point observations, site
-  metadata, and per-surface metadata only.
+- **No database.** The archive is read directly as GeoParquet and Cloud-Optimized GeoTIFF; no
+  database holds a copy of it for querying.
 - **No application server.** The one user-facing view is a static HTML dashboard on GitHub Pages:
   pre-rendered pages and images with no backend, no database behind them, and no request-time
   computation. Everything else is a data asset consumable by QGIS, notebooks, and downstream
@@ -132,7 +129,7 @@ Ordered: when two conflict, the higher one wins.
   tooling without this project's code; a format that only this pipeline can read is the wrong
   format.
 - **Rebuildable over durable.** Any stored state must be reconstructible from the archive and the
-  source APIs; treat databases and environments as disposable caches rather than systems of
+  source APIs; treat environments and derived artifacts as disposable rather than systems of
   record.
 
 ## System Design
@@ -162,7 +159,6 @@ flowchart LR
 
     subgraph store [Observation store]
         ARC[(GeoParquet archive<br/>partitioned by source/date)]
-        PG[(PostGIS<br/>sites, observations)]
     end
 
     subgraph calibration [Calibration]
@@ -196,7 +192,6 @@ flowchart LR
     SCH -.->|triggers| DSH
     PA --> PAI --> ARC
     AN --> ANI --> ARC
-    ARC -->|load| PG
     ARC --> CAL --> ARC
     ARC --> FUS --> ARC
     ARC --> EVL --> RPT
@@ -217,15 +212,13 @@ of one source's quirks live with that source. Current ingesters: `purpleair-inge
 `airnow-ingest`.
 
 **Observation store.** Owns the canonical observation and site schemas, the shared QC flag
-vocabulary, the GeoParquet archive layout (partitioning, file naming, idempotent writes), and the
-load into PostGIS. Ingesters write to the store; nothing else does. The archive, held in S3, is the
-system of record; PostGIS, running inside the Codespace, is a rebuildable serving layer for
-spatial query and GIS tooling.
+vocabulary, and the GeoParquet archive layout (partitioning, file naming, idempotent writes).
+Ingesters write to the store; nothing else does. The archive, held in S3, is the system of record,
+read directly by every downstream component and by GIS tooling.
 
 **Calibration.** Reads trusted observations from the archive, aggregates PurpleAir snapshots to
 hours, matches each sensor to its nearest reference monitor by distance, fits per-sensor
-corrections, and writes its products back through the store's primitives, so that PostGIS serves
-them and stays rebuildable from the archive alone.
+corrections, and writes its products back to the archive through the store's primitives.
 
 **Pipeline.** The one command-line entry point through which every run is invoked, the routine
 window each run covers when invoked on a schedule, the workflow each run executes in, and the
@@ -241,8 +234,8 @@ being.
 **Fusion.** Reads calibrated sensor values for an hour from the archive, fits a variogram to that
 hour alone, and kriges a PM2.5 estimate and its kriging variance onto a fixed grid over the metro.
 Each hour's surface is written to the archive as a raster; each hour's variogram fit is written
-back through the store's primitives, so PostGIS serves which hours have surfaces and how they were
-fitted while the cells themselves stay in the raster.
+back through the store's primitives, so which hours have surfaces and how they were fitted is a
+table read while the cells themselves stay in the raster.
 
 **Evaluation.** Scores the stored hourly surfaces against the AirNow monitors fusion never saw,
 over any window of hours, and accounts for the surface's uncertainty: it adds the uncertainty the
@@ -297,8 +290,8 @@ minimal environment exists only to trigger it.
 
 **Scheduled runs** execute on GitHub Actions runners: a workflow per run checks out the
 repository, installs it, and invokes the pipeline entry point against the S3 archive, whether
-invoked by a scheduled dispatch or a manual `workflow_dispatch` call. Runners have no PostGIS, so
-scheduled runs write the archive only. The dashboard workflow is the one exception to the
+invoked by a scheduled dispatch or a manual `workflow_dispatch` call. Scheduled runs write the
+archive only. The dashboard workflow is the one exception to the
 archive being a run's only output: it reads the archive and publishes the site it builds as a
 GitHub Pages deployment. API keys and AWS credentials are repository secrets; the
 archive URI and AWS region are repository variables.
@@ -307,20 +300,17 @@ archive URI and AWS region are repository variables.
 invoking a small Lambda that calls GitHub's `workflow_dispatch` API for the corresponding
 workflow. The Lambda holds a GitHub PAT scoped to `actions:write` on this repository, stored in
 AWS Secrets Manager and fetched at invoke time; it carries no pipeline logic and never touches the
-archive or PostGIS. The workflows carry no `schedule:` cron trigger at all — a trigger that drops
+archive. The workflows carry no `schedule:` cron trigger at all — a trigger that drops
 most of its occurrences is not a working backup, and leaving it in the YAML would read as one to a
 future maintainer. `workflow_dispatch` is the only trigger each workflow declares, invoked by the
 Lambda on a schedule or by a human on demand.
 
-**Development and serving** happen in a GitHub Codespace defined by the devcontainer. A Codespace
-and everything inside it — workspace files, Docker volumes — is deleted after a period of
-inactivity, so nothing inside it is durable. PostGIS runs as a docker-compose sidecar service;
-`postCreateCommand` creates the schema and loads the archive from S3, so a new Codespace comes up
-populated, and the same rebuild refreshes a long-lived Codespace with what the schedules have
-archived since. The same secrets are supplied as Codespaces secrets, never files.
+**Development** happens in a GitHub Codespace defined by the devcontainer. A Codespace and
+everything inside it is deleted after a period of inactivity, so nothing inside it is durable;
+`postCreateCommand` installs the toolchain and dependencies, and every run reads and writes the S3
+archive directly. The same secrets are supplied as Codespaces secrets, never files.
 
-CI (GitHub Actions) runs lint and tests against a Postgres+PostGIS service container and an
-in-process S3 mock, with no cloud credentials.
+CI (GitHub Actions) runs lint and tests against an in-process S3 mock, with no cloud credentials.
 
 ### Design tree
 
@@ -329,7 +319,7 @@ EARS prefix.
 
 | Leaf | Prefix | Owns |
 |---|---|---|
-| `observation-store` | `OBS` | canonical schemas, flag vocabulary, archive layout, PostGIS load |
+| `observation-store` | `OBS` | canonical schemas, flag vocabulary, archive layout |
 | `purpleair-ingest` | `PA` | PurpleAir client, parsing, A/B agreement and humidity QC |
 | `airnow-ingest` | `AN` | AirNow client, parsing, flatline and site-identifier QC |
 | `calibration` | `CAL` | hourly aggregation, distance-aware sensor-to-monitor matching, per-sensor fits |
@@ -394,19 +384,15 @@ Three rules follow, each owned by the metered source's ingester:
 The test suite never calls a metered API: clients are exercised through mock transports, so CI and
 local test runs consume nothing.
 
-### Persistence: GeoParquet archive as system of record, PostGIS as serving layer
+### Persistence: GeoParquet archive as the system of record
 
-Point observations are written to a partitioned GeoParquet archive in S3 (durable, reproducible,
-readable by GeoPandas/DuckDB/QGIS directly from object storage, and safe for concurrent writers
-through S3's conditional writes) and loaded into PostGIS (spatial SQL for distance-aware
-matching, native QGIS connectivity).
-
-Both stores earn their place. The archive lives in durable object storage because the Codespace
-database does not outlive the Codespace, and the archive is what makes the twin reproducible; it
-stays out of the workspace and out of git because binary Parquet would churn on every run. PostGIS
-is the serving layer because sensor-to-monitor matching and site joins are spatial queries best
-expressed in SQL, and because it is the interoperability target for GIS tooling. The cost of two
-stores is a load step and a schema sync to keep tested.
+Point observations and every downstream product are written to a partitioned GeoParquet archive
+in S3: durable, reproducible, readable by GeoPandas, DuckDB, and QGIS directly from object
+storage, and safe for concurrent writers through S3's conditional writes. The archive lives in
+durable object storage because the Codespace does not outlive its inactivity timeout, and it stays
+out of the workspace and out of git because binary Parquet would churn on every run. Every
+component reads the archive directly; spatial work such as sensor-to-monitor matching is done in
+GeoPandas over frames read from it, so there is one store and nothing to keep in sync with it.
 
 ### QC: source-specific rules, shared flag vocabulary, flag-never-drop
 
@@ -438,7 +424,7 @@ against matters: each PurpleAir sensor is matched to its nearest reference monit
 radius, with a pooled network-wide fit for sensors that have none. This is recorded at HLD level
 because it constrains the observation schema (full-precision coordinates, stable site identity).
 Distances are computed from the archive in GeoPandas so that calibration stays a pure function of
-the archive; PostGIS serves the results.
+the archive.
 
 ### Schemas: Pydantic for records, Pandera for frames
 
@@ -462,16 +448,14 @@ compatible types. Each library covers what the other cannot: per-record validati
 shape for bulk reads and cannot state collection invariants, while frame validation is awkward for
 nested API payloads and cannot export JSON Schema.
 
-### Gridded fields live outside PostGIS
+### Gridded fields are rasters
 
 A gridded surface is a raster, and it is stored as one: each hour's fused surface is a
 Cloud-Optimized GeoTIFF in the archive, which QGIS and GDAL stream directly from S3 and xarray
-opens through rioxarray; HRRR inputs are CF-convention NetCDF or Zarr. PostGIS holds point
-observations and per-surface metadata — each hour's variogram fit and the location of its raster —
-so which hours have surfaces and how well they were fitted is a SQL query. The cells themselves
-stay out: a metro grid at the resolutions fusion uses is hundreds of thousands of cells per hour,
-which would make the serving layer's one-command rebuild grow without bound, and PostGIS raster
-support is a poor fit for time-stepped model output.
+opens through rioxarray; HRRR inputs are CF-convention NetCDF or Zarr. Per-surface metadata —
+each hour's variogram fit and the location of its raster — is a GeoParquet product beside the
+observations, so which hours have surfaces and how well they were fitted is a table read while the
+cells stay in the raster.
 
 ## Success Metrics
 
@@ -480,9 +464,10 @@ support is a poor fit for time-stepped model output.
 - Left alone, the schedules keep the archive current: every source has observations from the
   last few hours, a daily fit and hourly calibrated values exist for every sensor, a surface fit row exists for
   every hour, and a surface for every hour with enough calibrated sensors to krige.
-- A fresh Codespace reaches a populated, queryable PostGIS from `postCreateCommand` alone.
+- A fresh Codespace can run every `aqdt` command against the archive from `postCreateCommand`
+  alone.
 - Two consecutive runs over the same window, with unchanged upstream data, produce byte-identical
-  archive partitions and no new rows in PostGIS.
+  archive partitions.
 - Every PurpleAir observation whose channels disagree beyond the Barkjohn criteria carries the
   disagreement flag; the flagged fraction is a few percent, matching the observed fault rate.
 - Every AirNow site record has a normalized identifier; every AirNow flatline (a run of identical
@@ -493,7 +478,6 @@ support is a poor fit for time-stepped model output.
 **Falsification signals:**
 
 - A channel-B hardware fault reaches a downstream stage unflagged.
-- A rebuild of PostGIS from the archive differs from the live tables.
 - An artifact in the store cannot be opened in QGIS or GeoPandas without project code.
 - The archive goes stale — no new observations for a source over several hours — without a
   failed scheduled run saying so.

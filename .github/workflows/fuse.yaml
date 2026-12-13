@@ -1,6 +1,6 @@
-# @spec PIPE-SCHED-001, PIPE-SCHED-003, PIPE-SCHED-004, PIPE-SCHED-005, PIPE-SCHED-006, PIPE-SCHED-007, PIPE-SCHED-008, PIPE-SCHED-009, PIPE-CFG-001, PIPE-SCHED-010
+# @spec PIPE-SCHED-001, PIPE-SCHED-003, PIPE-SCHED-004, PIPE-SCHED-005, PIPE-SCHED-006, PIPE-SCHED-008, PIPE-SCHED-009, PIPE-CFG-001, PIPE-SCHED-010
 # Dispatched by an AWS EventBridge schedule (infra/dispatch) or by hand; there is no other
-# trigger. Runners have no PostGIS: the archive is the output.
+# trigger. The archive is the output.
 name: fuse
 
 on:

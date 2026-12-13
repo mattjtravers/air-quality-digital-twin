@@ -74,5 +74,4 @@ def test_no_eligible_monitor_within_range_means_no_match(sites):
 def test_matching_needs_no_database():
     package = Path(__file__).resolve().parents[2] / "src" / "aqdt" / "calibration"
     source = "\n".join(p.read_text() for p in package.rglob("*.py"))
-    assert "psycopg" not in source
     assert "ST_DWithin" not in source and "ST_Distance" not in source

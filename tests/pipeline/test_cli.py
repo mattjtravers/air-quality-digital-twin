@@ -1,5 +1,5 @@
-"""The aqdt command: dispatch, options, output, exit status, PostGIS loading — PIPE-CLI,
-PIPE-OUT, PIPE-PG, PIPE-WIN-005, PIPE-CFG-002."""
+"""The aqdt command: dispatch, options, output, exit status — PIPE-CLI, PIPE-OUT,
+PIPE-WIN-005, PIPE-CFG-002."""
 
 import json
 import logging
@@ -57,7 +57,7 @@ def test_exactly_the_nine_sub_commands(env, stubs, tmp_path):
         ["evaluate", "nope"],
         ["ingest", "nope"],
         ["calibrate", "nope"],
-        ["db", "nope"],
+        ["db", "schema"],
         ["fuse", "nope"],
         ["dashboard", "nope"],
         ["nope"],
@@ -74,7 +74,6 @@ def test_ingest_purpleair_dispatch(env, stubs):
     settings, archive_uri = call.args[:2]
     assert isinstance(settings, PurpleAirSettings) and settings.api_key == "pa-key"
     assert archive_uri == ARCHIVE
-    assert call.kwargs.get("conn") is None
 
 
 # @spec PIPE-CLI-004
@@ -85,7 +84,6 @@ def test_ingest_airnow_dispatch_with_routine_window(env, stubs):
     assert isinstance(settings, AirNowSettings) and settings.api_key == "an-key"
     assert archive_uri == ARCHIVE
     assert (start, end) == (NOW_H - 48 * H, NOW_H)
-    assert call.kwargs.get("conn") is None
 
 
 # @spec PIPE-CLI-005
@@ -96,7 +94,6 @@ def test_calibrate_fit_dispatch(env, stubs):
     assert archive_uri == ARCHIVE
     assert as_of == MIDNIGHT
     assert isinstance(settings, CalibrationSettings)
-    assert call.kwargs.get("conn") is None
 
 
 # @spec PIPE-CLI-006
@@ -120,27 +117,12 @@ def test_fuse_dispatch_with_trailing_three_hour_window(env, stubs, monkeypatch):
     assert archive_uri == ARCHIVE
     assert (start, end) == (NOW_H - 3 * H, NOW_H)
     assert isinstance(settings, FusionSettings)
-    assert call.kwargs.get("conn") is None
 
     stubs.calls.clear()
     assert run(["fuse", "--start", "2026-09-20T10:00", "--end", "2026-09-20T14:00"]) == 0
     start, end = stubs.only("krige_surfaces").args[1:3]
     assert start == datetime(2026, 9, 20, 10, tzinfo=UTC)
     assert end == datetime(2026, 9, 20, 14, tzinfo=UTC)
-
-
-# @spec PIPE-CLI-007
-def test_db_commands_need_database_url(env, stubs, monkeypatch, capsys):
-    assert run(["db", "schema"]) != 0
-    assert "DATABASE_URL" in capsys.readouterr().err
-    assert not [c for c in stubs.calls if c.name in ("apply_schema", "rebuild")]
-
-    monkeypatch.setenv("DATABASE_URL", "postgresql://x")
-    assert run(["db", "schema"]) == 0
-    assert stubs.only("apply_schema").args == (stubs.connection,)
-    assert run(["db", "rebuild"]) == 0
-    assert stubs.only("rebuild").args == (stubs.connection, ARCHIVE)
-    assert stubs.connection.closed
 
 
 # @spec PIPE-CLI-008
@@ -331,38 +313,6 @@ def test_a_failing_run_exits_non_zero_logs_and_prints_nothing(env, stubs, capsys
     assert len([c for c in stubs.calls if c.name == "ingest_purpleair"]) == 1
 
 
-# --- PostGIS loading ----------------------------------------------------------
-
-
-# @spec PIPE-PG-001
-def test_database_url_means_load_and_close(env, stubs, monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "postgresql://x")
-    assert run(["ingest", "purpleair"]) == 0
-    assert stubs.only("ingest_purpleair").kwargs["conn"] is stubs.connection
-    assert stubs.connection.closed
-
-
-# @spec PIPE-PG-002
-def test_no_database_url_or_no_postgis_means_archive_only(env, stubs, monkeypatch):
-    assert run(["calibrate", "apply"]) == 0
-    assert stubs.only("apply_calibrations").kwargs["conn"] is None
-    assert not [c for c in stubs.calls if c.name == "connect"]
-    stubs.calls.clear()
-    monkeypatch.setenv("DATABASE_URL", "postgresql://x")
-    assert run(["--no-postgis", "calibrate", "apply"]) == 0
-    assert stubs.only("apply_calibrations").kwargs["conn"] is None
-    assert not [c for c in stubs.calls if c.name == "connect"]
-
-
-# @spec PIPE-PG-003
-def test_load_failure_after_archive_write_is_non_zero_and_closes(env, stubs, monkeypatch, capsys):
-    monkeypatch.setenv("DATABASE_URL", "postgresql://x")
-    stubs.errors["ingest_airnow"] = RuntimeError("could not connect to server")
-    assert run(["ingest", "airnow"]) != 0
-    assert "could not connect" in capsys.readouterr().err
-    assert stubs.connection.closed
-
-
 # --- Configuration ------------------------------------------------------------
 
 
@@ -383,7 +333,6 @@ def test_evaluate_dispatch_requires_its_window_and_output(env, stubs, monkeypatc
         "AQDT_EVAL_SEED",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("DATABASE_URL", "postgresql://example/db")
     argv = ["evaluate", "--start", "2026-09-20T10:30", "--end", "2026-09-21T00:00"]
     options = ["--mc-draws", "7", "--lomo-hours", "0", "--seed", "3"]
     assert run([*argv, "--out", str(tmp_path), *options]) == 0
@@ -400,7 +349,6 @@ def test_evaluate_dispatch_requires_its_window_and_output(env, stubs, monkeypatc
         0,
         3,
     )
-    assert not [c for c in stubs.calls if c.name == "connect"]
     for missing in (argv, ["evaluate", "--out", str(tmp_path)]):
         with pytest.raises(SystemExit) as exc:
             run(missing)
@@ -430,7 +378,6 @@ def test_evaluate_prints_window_output_and_headline(env, stubs, capsys, tmp_path
 
 # @spec PIPE-CLI-018
 def test_evaluate_influence_dispatch(env, stubs, monkeypatch, tmp_path):
-    monkeypatch.setenv("DATABASE_URL", "postgresql://example/db")
     argv = ["evaluate", "influence", "--hour", "2026-11-05T17:20-05:00", "--out", str(tmp_path)]
     assert run(argv) == 0
     call = stubs.only("sensor_influence")
@@ -438,7 +385,6 @@ def test_evaluate_influence_dispatch(env, stubs, monkeypatch, tmp_path):
     assert archive_uri == ARCHIVE and str(out) == str(tmp_path)
     assert hour == datetime(2026, 11, 5, 22, tzinfo=UTC)
     assert call.kwargs == {"center": None, "radius_km": 5.0}
-    assert not [c for c in stubs.calls if c.name == "connect"]
 
     stubs.calls.clear()
     assert run([*argv, "--center", "38.82,-76.98", "--radius-km", "3.5"]) == 0
@@ -487,7 +433,6 @@ HOLDOUT = [
 def test_evaluate_holdout_dispatch(env, stubs, monkeypatch, tmp_path):
     from aqdt.evaluation.schemas import EvaluationSettings
 
-    monkeypatch.setenv("DATABASE_URL", "postgresql://example/db")
     monkeypatch.delenv("AQDT_EVAL_LOMO_HOURS", raising=False)
     argv = [*HOLDOUT, "--out", str(tmp_path)]
     assert run(argv) == 0
@@ -498,7 +443,6 @@ def test_evaluate_holdout_dispatch(env, stubs, monkeypatch, tmp_path):
     assert test == (datetime(2026, 10, 26, tzinfo=UTC), datetime(2026, 11, 16, tzinfo=UTC))
     assert settings == EvaluationSettings()
     assert call.kwargs == {"pack": False}
-    assert not [c for c in stubs.calls if c.name == "connect"]
 
     stubs.calls.clear()
     options = ["--mc-hours", "24", "--mc-draws", "500", "--lomo-hours", "24", "--seed", "3"]
@@ -534,13 +478,11 @@ def test_evaluate_holdout_prints_its_summary(env, stubs, capsys, tmp_path):
 
 # @spec PIPE-CLI-016
 def test_dashboard_build_dispatch(env, stubs, monkeypatch, tmp_path):
-    monkeypatch.setenv("DATABASE_URL", "postgresql://example/db")
     out = tmp_path / "site"
     assert run(["dashboard", "build", "--out", str(out)]) == 0
     call = stubs.only("build_site")
     assert call.args[:2] == (ARCHIVE, out) or (call.args[0], Path(call.args[1])) == (ARCHIVE, out)
     assert call.kwargs == {"hours": 48, "end": None, "generated_at": NOW}
-    assert not [c for c in stubs.calls if c.name == "connect"]
 
     stubs.calls.clear()
     argv = ["dashboard", "build", "--out", str(out), "--hours", "6", "--end", "2026-09-20T10:45"]

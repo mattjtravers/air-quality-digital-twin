@@ -1,6 +1,7 @@
 """Configuration, devcontainer, CI, packaging — OBS-ENV."""
 
 import importlib.metadata
+import json
 from pathlib import Path
 
 import pytest
@@ -74,22 +75,20 @@ def test_the_bucket_check_leaves_local_and_explicit_archives_alone(tmp_path, mon
 
 
 # @spec OBS-ENV-003
-def test_devcontainer_runs_a_postgis_sidecar_via_docker_compose():
-    devcontainer = (ROOT / ".devcontainer" / "devcontainer.json").read_text()
-    assert "dockerComposeFile" in devcontainer
-    compose = (ROOT / ".devcontainer" / "docker-compose.yml").read_text()
-    assert "postgis/postgis" in compose
-    assert "DATABASE_URL" in compose
+def test_devcontainer_is_a_single_image_with_no_service_containers():
+    devcontainer = json.loads((ROOT / ".devcontainer" / "devcontainer.json").read_text())
+    assert devcontainer["image"]
+    assert "dockerComposeFile" not in devcontainer
+    assert not (ROOT / ".devcontainer" / "docker-compose.yml").exists()
 
 
 # @spec OBS-ENV-004
-def test_post_create_syncs_applies_schema_and_rebuilds():
-    devcontainer = (ROOT / ".devcontainer" / "devcontainer.json").read_text()
-    assert "postCreateCommand" in devcontainer
+def test_post_create_installs_gdal_and_syncs():
+    devcontainer = json.loads((ROOT / ".devcontainer" / "devcontainer.json").read_text())
+    assert "post-create.sh" in devcontainer["postCreateCommand"]
     script = (ROOT / ".devcontainer" / "post-create.sh").read_text()
+    assert "gdal-bin" in script and "libgdal-dev" in script
     assert "uv sync --all-groups" in script
-    assert "apply_schema" in script
-    assert "rebuild" in script
 
 
 # @spec OBS-ENV-005
@@ -99,14 +98,6 @@ def test_archive_tests_use_local_directories_and_an_in_process_s3_mock():
     assert "AWS_ENDPOINT_URL" in conftest
     workflow = (ROOT / ".github" / "workflows" / "ci.yaml").read_text()
     assert "AWS_ACCESS_KEY_ID" not in workflow.replace("AWS_ACCESS_KEY_ID: testing", "")
-
-
-# @spec OBS-ENV-007
-def test_ci_provides_a_postgis_service_and_database_url():
-    workflow = (ROOT / ".github" / "workflows" / "ci.yaml").read_text()
-    assert "postgis/postgis" in workflow
-    assert "DATABASE_URL" in workflow
-    assert "services:" in workflow
 
 
 # @spec OBS-ENV-008

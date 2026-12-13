@@ -25,7 +25,6 @@ from aqdt.observation_store.archive import (
     resolve_archive_uri,
     write_partitioned,
 )
-from aqdt.observation_store.postgis import load_partitions
 
 log = logging.getLogger(__name__)
 
@@ -118,27 +117,20 @@ def krige_surfaces(
     start: datetime,
     end: datetime,
     settings: FusionSettings,
-    conn: Any = None,
 ) -> pd.DataFrame:
     """Krige every hour in ``[start, end)``, in order: each hour's raster is written (or deleted)
-    and then its ``SurfaceFit`` row, so a failure leaves every earlier hour complete. Given a
-    PostGIS connection, the ``surface_fits`` partitions written are loaded at the end."""
+    and then its ``SurfaceFit`` row, so a failure leaves every earlier hour complete."""
     start, end = hour_bound(start, "start"), hour_bound(end, "end")
     if end <= start:
         raise ValueError(f"end ({end.isoformat()}) must be after start ({start.isoformat()})")
     archive_uri = resolve_archive_uri(archive_uri)
     grid = grid_for(settings.bbox, settings.resolution_m)
     fits: list[SurfaceFit] = []
-    written: list[str] = []
     hour = start
     while hour < end:
         fit = _krige_hour(archive_uri, hour, grid, settings)
-        for partition in write_partitioned(surface_fits_to_frame([fit]), archive_uri, SURFACE_FITS):
-            if partition not in written:
-                written.append(partition)
+        write_partitioned(surface_fits_to_frame([fit]), archive_uri, SURFACE_FITS)
         log.info("surface %s: %s (%d points)", hour.isoformat(), fit.status.value, fit.n_points)
         fits.append(fit)
         hour += HOUR
-    if conn is not None:
-        load_partitions(conn, archive_uri, written)
     return surface_fits_to_frame(fits)

@@ -1,5 +1,5 @@
-"""Pipeline test scaffolding: every run function replaced by a recording stub, a fake
-connection, and a fixed clock. No network, no database."""
+"""Pipeline test scaffolding: every run function replaced by a recording stub and a fixed
+clock. No network, no database."""
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -95,14 +95,6 @@ class DashboardResult:
     elapsed_s: float = 12.3456
 
 
-class FakeConnection:
-    def __init__(self):
-        self.closed = False
-
-    def close(self):
-        self.closed = True
-
-
 def summary() -> IngestSummary:
     return IngestSummary(
         source=Source.purpleair,
@@ -137,8 +129,6 @@ def stubs(monkeypatch) -> Stubs:
         "ingest_airnow",
         "fit_calibrations",
         "apply_calibrations",
-        "apply_schema",
-        "rebuild",
     ):
         monkeypatch.setattr(cli, name, s.make(name))
     s.results["krige_surfaces"] = pd.DataFrame({"hour": [], "status": []})
@@ -151,20 +141,16 @@ def stubs(monkeypatch) -> Stubs:
     monkeypatch.setattr(cli, "holdout", s.make("holdout"), raising=False)
     s.results["build_site"] = DashboardResult()
     monkeypatch.setattr(cli, "build_site", s.make("build_site"), raising=False)
-    s.connection = FakeConnection()
-    monkeypatch.setattr(cli, "connect", s.make("connect"))
-    s.results["connect"] = s.connection
     return s
 
 
 @pytest.fixture
 def env(monkeypatch):
-    """A complete environment for the ingesters and the archive, without PostGIS."""
+    """A complete environment for the ingesters and the archive."""
     monkeypatch.setenv("PURPLEAIR_API_KEY", "pa-key")
     monkeypatch.setenv("AIRNOW_API_KEY", "an-key")
     monkeypatch.setenv("AQDT_ARCHIVE_URI", ARCHIVE)
     monkeypatch.delenv("AQDT_BBOX", raising=False)
-    monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
 def run(argv: list[str], now: datetime = NOW) -> int:

@@ -427,9 +427,7 @@ request, and that each distinguished failure status raises with its own message.
 2. Whether the schedules should carry an `AWS::Scheduler::ScheduleGroup`, which would give
    them a shared namespace, though not a single on/off switch — a group's schedules are still
    enabled and disabled one at a time, which is what `bin/schedules.sh` exists to hide.
-3. Whether the foundation stack should also declare the PostGIS-side resources if the serving
-   layer ever moves out of the Codespace. Nothing depends on this today.
-4. Retiring the hand-made runner IAM user once the workflows adopt the OIDC role. `aqdt-deploy`
+3. Retiring the hand-made runner IAM user once the workflows adopt the OIDC role. `aqdt-deploy`
    stays either way — it is the identity that deploys, not one a run uses.
 
 ## References

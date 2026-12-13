@@ -7,14 +7,14 @@ prefix: CAL
 
 Facets: `IN` (inputs read from the observation store), `HOURLY` (sensor hourly aggregation),
 `MATCH` (sensor-to-monitor matching), `FIT` (per-sensor and pooled fits), `APPLY` (calibrated
-hourly values), `STORE` (product schemas, archive layout, PostGIS tables), `RUN` (entry points),
+hourly values), `STORE` (product schemas, archive layout), `RUN` (entry points),
 `CFG` (settings).
 
 ## Inputs
 
 - [x] **CAL-IN-001**: When reading PurpleAir observations for aggregation or fitting, calibration shall use only observations whose `qc_flags` is empty and whose `pm25_corrected` is non-null; a flagged or uncorrected snapshot shall contribute to no `SensorHourly` mean and to no fit.
 - [x] **CAL-IN-002**: When reading AirNow observations as reference values, calibration shall use only observations whose `qc_flags` is empty, taking `pm25_raw` as the reference concentration.
-- [x] **CAL-IN-003**: Calibration shall read observations and sites from the archive through the observation store's `read_observations` and `read_sites`, and shall not read from PostGIS.
+- [x] **CAL-IN-003**: Calibration shall read observations and sites from the archive through the observation store's `read_observations` and `read_sites`.
 - [x] **CAL-IN-004**: Calibration shall identify sensors as sites with `site_type = low_cost_sensor` and reference monitors as sites with `site_type = reference_monitor`, using the coordinates on the `Site` record for matching.
 
 ## Hourly Aggregation
@@ -31,7 +31,7 @@ hourly values), `STORE` (product schemas, archive layout, PostGIS tables), `RUN`
 - [x] **CAL-MATCH-002**: When matching a sensor, calibration shall consider only `reference_monitor` sites that have at least one trusted observation (CAL-IN-002) with `observed_at` in the fitting window `[as_of − window_days, as_of)`.
 - [x] **CAL-MATCH-003**: When matching a sensor, calibration shall select the eligible monitor with the smallest distance to the sensor, computed in metres after projecting both points to EPSG:26918, and record it as `ref_site_id` with that distance as `distance_m`.
 - [x] **CAL-MATCH-004**: If no eligible monitor lies within `max_distance_m` (default 10 000) of a sensor, then calibration shall match the sensor to nothing (`ref_site_id` and `distance_m` null) and route it to the pooled fit.
-- [x] **CAL-MATCH-005**: Calibration shall compute distances in Python (GeoPandas) and shall not require a PostGIS connection to match, fit, or apply.
+- [x] **CAL-MATCH-005**: Calibration shall compute distances in Python (GeoPandas) and shall not require a database or any other service to match, fit, or apply.
 
 ## Fitting
 
@@ -62,13 +62,11 @@ hourly values), `STORE` (product schemas, archive layout, PostGIS tables), `RUN`
 - [x] **CAL-STORE-003**: When validating a `SensorHourly` or `CalibratedHourly` frame, calibration shall reject a frame in which `(site_id, hour)` is not unique; when validating a `CalibrationFit` frame, it shall reject a frame in which `(site_id, as_of)` is not unique.
 - [x] **CAL-STORE-004**: Calibration shall define three observation-store `Product`s and write through `write_partitioned`: `sensor_hourly` (prefix `calibration/sensor_hourly`, partition key `date` = UTC date of `hour`, key `(site_id, hour)`, file `sensor_hourly.parquet`); `fits` (prefix `calibration/fits`, partition key `as_of` rendered `YYYY-MM-DDTHH`, key `(site_id, as_of)`, file `fits.parquet`); and `calibrated_hourly` (prefix `calibration/calibrated_hourly`, partition key `date` = UTC date of `hour`, key `(site_id, hour)`, file `calibrated_hourly.parquet`).
 - [x] **CAL-STORE-005**: Calibration shall read its own products through the observation store's `read_partitioned` with the products of CAL-STORE-004, so that `apply_calibrations` finds fits by reading the `fits` product filtered to `as_of` at or before the hours being applied.
-- [x] **CAL-STORE-006**: Calibration shall keep ordered SQL files under `src/aqdt/calibration/sql/` defining the tables `sensor_hourly` (primary key `(site_id, hour)`), `calibration_fits` (primary key `(site_id, as_of)`), and `calibrated_hourly` (primary key `(site_id, hour)`), each with `site_id references sites(site_id)` and columns matching the corresponding record models.
-- [x] **CAL-STORE-007**: Calibration shall register its three products in `aqdt.registry.PRODUCTS` after `sites` and `observations`, so that the observation store's `apply_schema` creates their tables, `load_partitions` loads them, and `rebuild` reloads them; calibration shall not write to PostGIS by any other path.
 
 ## Runs
 
-- [x] **CAL-RUN-001**: Calibration shall expose `fit_calibrations(archive_uri, as_of, settings, conn=None) -> list[CalibrationFit]`, which shall aggregate sensor hours over `[as_of − window_days, as_of)`, write the `SensorHourly` rows, match, fit, write the fits, — when `conn` is given — call the store's `load_partitions` with every partition it wrote, and return the fits.
-- [x] **CAL-RUN-002**: Calibration shall expose `apply_calibrations(archive_uri, start, end, settings, conn=None) -> frame`, which shall aggregate sensor hours over `[start, end)`, write the `SensorHourly` rows, apply the applicable fits, write the `CalibratedHourly` rows, — when `conn` is given — call the store's `load_partitions` with every partition it wrote, and return the calibrated rows as a validated frame.
+- [x] **CAL-RUN-001**: Calibration shall expose `fit_calibrations(archive_uri, as_of, settings) -> list[CalibrationFit]`, which shall aggregate sensor hours over `[as_of − window_days, as_of)`, write the `SensorHourly` rows, match, fit, write the fits, and return the fits.
+- [x] **CAL-RUN-002**: Calibration shall expose `apply_calibrations(archive_uri, start, end, settings) -> frame`, which shall aggregate sensor hours over `[start, end)`, write the `SensorHourly` rows, apply the applicable fits, write the `CalibratedHourly` rows, and return the calibrated rows as a validated frame.
 - [x] **CAL-RUN-003**: `fit_calibrations` and `apply_calibrations` shall require `as_of`, `start`, and `end` to be timezone-aware datetimes, shall convert each to UTC and truncate it to the hour before use, and shall fail with a validation error if any is naive or if `end <= start` after truncation.
 - [x] **CAL-RUN-004**: Two `fit_calibrations` runs with the same `as_of` and settings against an unchanged archive shall produce equal `CalibrationFit` rows and byte-identical fit partitions; two `apply_calibrations` runs over the same window against an unchanged archive shall likewise produce identical `CalibratedHourly` partitions.
 - [x] **CAL-RUN-005**: When `fit_calibrations` is re-run for an `as_of` after the archive has changed, calibration shall replace the previously written fits for that `as_of` (through the store's incoming-wins merge) rather than keeping both.
@@ -78,4 +76,4 @@ hourly values), `STORE` (product schemas, archive layout, PostGIS tables), `RUN`
 
 - [x] **CAL-CFG-001**: Calibration shall define `CalibrationSettings` (Pydantic settings) with `max_distance_m` (default 10 000, from `AQDT_CAL_MAX_DISTANCE_M`), `window_days` (default 30, from `AQDT_CAL_WINDOW_DAYS`), and `min_pairs` (default 72, from `AQDT_CAL_MIN_PAIRS`), each optional in the environment.
 - [x] **CAL-CFG-002**: If any calibration setting is set to a non-positive value, then calibration shall fail with a validation error naming the setting.
-- [x] **CAL-CFG-003**: Calibration tests shall run against a temporary local archive populated from small synthetic observation frames, and shall require neither a network connection nor a PostGIS connection except for tests of CAL-STORE-006 and CAL-STORE-007, which shall be skipped while `DATABASE_URL` is unset.
+- [x] **CAL-CFG-003**: Calibration tests shall run against a temporary local archive populated from small synthetic observation frames, and shall require neither a network connection nor any other service.

@@ -1,6 +1,5 @@
-"""Product schemas, frames, archive products, PostGIS tables, settings — CAL-STORE, CAL-CFG."""
+"""Product schemas, frames, archive products, settings — CAL-STORE, CAL-CFG."""
 
-import os
 from datetime import datetime
 from pathlib import Path
 
@@ -9,12 +8,11 @@ import pytest
 from pandera.errors import SchemaError, SchemaErrors
 from pydantic import ValidationError
 
-from aqdt import registry
 from aqdt.calibration import frames, schemas
 from aqdt.calibration.fit import fit_calibrations
 from aqdt.calibration.products import CALIBRATED_HOURLY, FITS, SENSOR_HOURLY
 from aqdt.calibration.schemas import CalibrationSettings
-from aqdt.observation_store.products import OBSERVATIONS, SITES, Product
+from aqdt.observation_store.products import Product
 from tests.observation_store.test_frames import _args, _compatible
 
 from .conftest import AS_OF
@@ -127,68 +125,6 @@ def test_products_are_read_back_through_read_partitioned(archive_uri, settings):
     assert set(stored["site_id"]) == {f.site_id for f in written}
 
 
-# @spec CAL-STORE-006
-def test_sql_files_define_the_three_tables_referencing_sites():
-    sql_dir = PACKAGE / "sql"
-    files = sorted(sql_dir.glob("*.sql"))
-    assert files, "no SQL files under src/aqdt/calibration/sql/"
-    sql = "\n".join(p.read_text().lower() for p in files)
-    for table, key in (
-        ("sensor_hourly", "(site_id, hour)"),
-        ("calibration_fits", "(site_id, as_of)"),
-        ("calibrated_hourly", "(site_id, hour)"),
-    ):
-        assert f"create table if not exists {table}" in sql
-        assert f"primary key {key}" in sql
-    assert sql.count("references sites") == 3
-    assert {SENSOR_HOURLY.table, FITS.table, CALIBRATED_HOURLY.table} == {
-        "sensor_hourly",
-        "calibration_fits",
-        "calibrated_hourly",
-    }
-    assert all(p.sql_dir == sql_dir for p in (SENSOR_HOURLY, FITS, CALIBRATED_HOURLY))
-
-
-# @spec CAL-STORE-007
-def test_products_are_registered_after_sites_and_observations():
-    order = registry.PRODUCTS
-    assert order.index(SITES) < order.index(OBSERVATIONS)
-    for product in (SENSOR_HOURLY, FITS, CALIBRATED_HOURLY):
-        assert order.index(product) > order.index(OBSERVATIONS)
-    source = "\n".join(p.read_text() for p in PACKAGE.rglob("*.py"))
-    assert "psycopg" not in source and "insert into" not in source.lower()
-
-
-# @spec CAL-STORE-006
-# @spec CAL-STORE-007
-def test_postgis_creates_and_loads_calibration_tables(archive_uri, settings):
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        pytest.skip("DATABASE_URL is unset; PostGIS tests need a database")
-    import psycopg
-
-    from aqdt.observation_store.postgis import apply_schema, load_partitions, rebuild
-
-    with psycopg.connect(url) as conn:
-        with conn.cursor() as cur:
-            for product in reversed(registry.PRODUCTS):
-                cur.execute(f"drop table if exists {product.table} cascade")
-        conn.commit()
-        apply_schema(conn)
-        rebuild(conn, archive_uri)  # sites and observations, as the ingesters would have loaded
-        fits = fit_calibrations(archive_uri, AS_OF, settings, conn=conn)
-        with conn.cursor() as cur:
-            cur.execute("select count(*) from calibration_fits")
-            assert cur.fetchone()[0] == len(fits)
-            cur.execute("select count(*) from sensor_hourly")
-            assert cur.fetchone()[0] > 0
-        rebuild(conn, archive_uri)
-        with conn.cursor() as cur:
-            cur.execute("select count(*) from calibration_fits")
-            assert cur.fetchone()[0] == len(fits)
-        assert load_partitions is not None
-
-
 # --- Settings -----------------------------------------------------------------
 
 
@@ -216,10 +152,10 @@ def test_non_positive_settings_fail_naming_the_setting(name):
 
 
 # @spec CAL-CFG-003
-def test_tests_need_neither_network_nor_database_except_the_postgis_test():
+def test_tests_need_neither_network_nor_any_service():
     here = Path(__file__).parent
-    source = "\n".join(p.read_text() for p in here.glob("test_*.py") if p.name != "test_store.py")
-    assert "import httpx" not in source and "import psycopg" not in source
-    assert "DATABASE_URL" not in source
+    others = [p for p in here.glob("test_*.py") if p.name != Path(__file__).name]
+    source = "\n".join(p.read_text() for p in others)
+    assert "import httpx" not in source
     conftest = (here / "conftest.py").read_text()
     assert "write_observations" in conftest and "json" not in conftest  # synthetic, not recorded

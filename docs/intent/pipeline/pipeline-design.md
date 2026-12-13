@@ -34,7 +34,7 @@ Three principles:
 ## Command-Line Interface
 
 The console script `aqdt` (declared in `pyproject.toml`; `python -m aqdt` is an alias) has one
-sub-command per run plus the serving-layer maintenance commands:
+sub-command per run:
 
 | Command | Runs | Routine window when no bounds given |
 |---|---|---|
@@ -43,15 +43,13 @@ sub-command per run plus the serving-layer maintenance commands:
 | `aqdt calibrate fit [--as-of T]` | `fit_calibrations` | the most recent 00:00 UTC at or before now |
 | `aqdt calibrate apply [--start T --end T \| --hours N]` | `apply_calibrations` | trailing 48 h: `[now_h − 48 h, now_h)` |
 | `aqdt fuse [--start T --end T \| --hours N]` | `krige_surfaces` | trailing 3 h: `[now_h − 3 h, now_h)` |
-| `aqdt db schema` | `apply_schema` | — |
-| `aqdt db rebuild` | `rebuild` | — |
 | `aqdt evaluate --start T --end T --out DIR [--mc-hours N] [--mc-draws N] [--lomo-hours N] [--seed N]` | `evaluate` | none: the window is required |
 | `aqdt evaluate influence --hour T --out DIR [--center LAT,LON] [--radius-km R]` | `sensor_influence` | none: the hour is required |
 | `aqdt evaluate holdout --dev-start T --dev-end T --test-start T --test-end T --out DIR [--mc-hours N] [--mc-draws N] [--lomo-hours N] [--seed N] [--pack]` | `holdout` | none: both windows are required |
 | `aqdt dashboard build --out DIR [--hours N] [--end T]` | `build_site` | the `N` hours (default 48) ending at the latest kriged hour, resolved by the dashboard from the build time |
 
-`aqdt evaluate` is on demand only: it has no routine window, no workflow, and no schedule, opens no
-PostGIS connection (evaluation reads the archive and writes a report directory), and its options
+`aqdt evaluate` is on demand only: it has no routine window, no workflow, and no schedule
+(evaluation reads the archive and writes a report directory), and its options
 override the matching `EvaluationSettings` values. `aqdt evaluate influence` is the evaluation
 segment's one-hour hotspot check, on demand in the same way; `--hour` is truncated to the hour,
 `--center` is a WGS84 `lat,lon` (default: the hour's peak cell), and `--radius-km` defaults to 5.
@@ -60,7 +58,7 @@ the same way; its windows are truncated to the hour, its options override `Evalu
 `aqdt evaluate`'s do, and `--pack` also writes the output directory as a `.tgz` beside it.
 All three need the `analysis` dependency group; without it the command fails naming the group.
 
-`aqdt dashboard build` likewise opens no PostGIS connection and needs the `analysis` group (Maps'
+`aqdt dashboard build` likewise needs the `analysis` group (Maps'
 colormaps), failing naming the group without it. It passes the current time as `generated_at`;
 the dashboard resolves its own window from that and the archive (dashboard LLD § Window), because
 the window ends at the latest *kriged* hour, which only the archive knows. `--end` is truncated
@@ -74,16 +72,8 @@ set it exactly and must be given together; combining them with `--hours` is an e
 are echoed in the JSON output as ISO 8601 UTC strings.
 
 Global options: `--archive-uri` (default `AQDT_ARCHIVE_URI`; resolved through the store before
-any run is dispatched, so an unset archive fails before a request is made), `--no-postgis` (see
-below), `--log-level` (default `INFO`).
-
-**PostGIS loading.** A run loads what it wrote into PostGIS when `DATABASE_URL` is set and
-`--no-postgis` is not given. In the Codespace the variable is preset by docker-compose, so a
-developer's run refreshes the serving layer; on an Actions runner it is unset, so scheduled runs
-touch the archive only, as the HLD's environment split requires. The CLI opens the connection,
-hands it to the run, and closes it when the run returns or raises; runs commit their own loads
-and never close it. `aqdt db rebuild` is how a Codespace catches up with what the schedules
-archived while it was idle.
+any run is dispatched, so an unset archive fails before a request is made), `--log-level` (default `INFO`).
+Every run touches the archive only, wherever it is invoked.
 
 **Output.** Each run prints one JSON object to stdout on completion — an ingester's
 `IngestSummary`, a fit run's count of fits by status, an apply run's row count and window, a
@@ -99,10 +89,7 @@ request URL, and an AirNow URL carries the API key as a query parameter. GitHub 
 secrets in workflow logs, but a run in the Codespace or anywhere else would print the key in
 full. A run that
 raises exits non-zero with the exception; nothing is retried at this level (the HTTP clients
-retry requests; the schedule's next occurrence retries the run). A run whose archive write
-succeeds but whose PostGIS load fails also exits non-zero: the archive is intact and the next
-`aqdt db rebuild` repairs the serving layer, but the run did not do what was asked and must
-say so.
+retry requests; the schedule's next occurrence retries the run).
 
 **Settings.** Each command constructs only the settings it needs: `aqdt calibrate fit` does not
 require `PURPLEAIR_API_KEY`. Missing configuration fails before any request is made.
@@ -236,7 +223,6 @@ tests/pipeline/          # window resolution, CLI dispatch (runs mocked), workfl
 | Trailing window length | 48 h for AirNow and apply; 3 h for fuse | 48 h is AirNow's own revision horizon and covers a missed daily fit for apply. Fuse's cost per hour is a kriged surface, so its window is the shortest that still covers a missed run; 3 h does that twice over. None needs a record of the last run — state the pipeline deliberately keeps none of. |
 | Fuse command name | `aqdt fuse`, one command | Matches the verb-led `ingest` and `calibrate` commands; the kriging method is fusion's internal choice, so a later regression-kriging version is the same command. |
 | Fit `as_of` | Most recent 00:00 UTC | Daily refits keyed on midnight are idempotent within the day and produce a readable fit history; calibration accepts any hour for backfill. |
-| PostGIS loading | Automatic when `DATABASE_URL` is set; `--no-postgis` opts out | The environment already says whether a serving layer exists; a developer's Codespace run refreshes it without remembering a flag, and runners have none to load. |
 | Trigger | AWS EventBridge Scheduler → dispatch Lambda → `workflow_dispatch`, one workflow per run | Per-run workflows keep each run's command, secrets, and concurrency group readable in one file. The HLD records why scheduling is external to GitHub Actions. |
 | Where the single-writer guarantee lives | The observation store (compare-and-swap); concurrency groups are an efficiency measure | The invariant must hold for every caller — a hand-run command, a dispatch backfill, a future orchestrator — so it is enforced where the write happens. Groups stay because two identical runs in flight waste minutes. |
 | Dashboard concurrency | Group `dashboard`, `cancel-in-progress: false`, as for every workflow | An interrupted `deploy-pages` can leave a Pages deployment unfinished, so a deployment in progress always completes. GitHub keeps one queued run per group and a newer one supersedes it, so a backlog of rebuilds collapses to the newest, which is the only site worth publishing. |
@@ -260,9 +246,7 @@ tests/pipeline/          # window resolution, CLI dispatch (runs mocked), workfl
    execution off GitHub Actions.
 2. Whether `workflow_dispatch` backfills should also accept a `--hours` input; start with
    explicit bounds only.
-3. Whether a Codespace should run `aqdt db rebuild` on resume as well as on create; today a
-   developer runs it by hand.
-4. Adopting the infrastructure segment's OIDC runner role, which is scoped to the archive prefix,
+3. Adopting the infrastructure segment's OIDC runner role, which is scoped to the archive prefix,
    in place of the long-lived access keys. It changes `PIPE-CFG-001` and every run workflow (an
    `id-token: write` permission and a credentials step in place of the key secrets).
 
@@ -275,7 +259,7 @@ tests/pipeline/          # window resolution, CLI dispatch (runs mocked), workfl
 - `docs/intent/fusion/fusion-design.md` § Runs — `krige_surfaces`, one surface per hour.
 - `docs/intent/dashboard/dashboard-design.md` — `build_site`, its window, and the site it writes.
 - `docs/intent/observation-store/observation-store-design.md` — single writer per partition;
-  `load_partitions`, `rebuild`, `DATABASE_URL`, `AQDT_ARCHIVE_URI`.
+  `AQDT_ARCHIVE_URI`.
 - `docs/intent/infrastructure/infrastructure-design.md` — the EventBridge schedules that render
   these cadences, the Lambda that dispatches these workflows, and the switch that enables them.
 - GitHub Actions: `workflow_dispatch` events and inputs, `concurrency`, repository secrets and

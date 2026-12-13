@@ -18,7 +18,7 @@ and the build summary), `WEB` (the front end), `TEST` (how this segment is teste
 
 ## Inputs
 
-- [x] **DASH-IN-001**: The dashboard build shall read `surface_fits`, the surface rasters those rows name, AirNow observations, site records, and `calibrated_hourly` from the archive through the observation store's primitives and Maps' `read_surface`, restricted to the window's dates, and shall rebuild each kriged hour's kriging points from `calibrated_hourly` and the site records with fusion's `hour_points`. It shall open no PostGIS connection and issue no request to any source API.
+- [x] **DASH-IN-001**: The dashboard build shall read `surface_fits`, the surface rasters those rows name, AirNow observations, site records, and `calibrated_hourly` from the archive through the observation store's primitives and Maps' `read_surface`, restricted to the window's dates, and shall rebuild each kriged hour's kriging points from `calibrated_hourly` and the site records with fusion's `hour_points`. It shall issue no request to any source API.
 
 ## Hour Status
 

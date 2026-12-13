@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -14,7 +13,6 @@ from aqdt.calibration.products import CALIBRATED_HOURLY, FITS, SENSOR_HOURLY
 from aqdt.calibration.schemas import CalibrationSettings, FitStatus, hour_bound
 from aqdt.observation_store.archive import read_observations, read_partitioned, write_partitioned
 from aqdt.observation_store.frames import empty_frame
-from aqdt.observation_store.postgis import load_partitions
 from aqdt.observation_store.products import render_partition_value
 from aqdt.observation_store.schemas import Source
 
@@ -74,21 +72,18 @@ def apply_calibrations(
     start: datetime,
     end: datetime,
     settings: CalibrationSettings,
-    conn: Any = None,
 ) -> pd.DataFrame:
     """Aggregate ``[start, end)``, write its ``SensorHourly`` rows, apply the applicable fits,
-    write the ``CalibratedHourly`` rows, and — given ``conn`` — load what was written."""
+    and write the ``CalibratedHourly`` rows."""
     start, end = hour_bound(start, "start"), hour_bound(end, "end")
     if end <= start:
         raise ValueError("end must be after start (half-open window)")
     sensors = read_observations(archive_uri, source=Source.purpleair, start=start, end=end)
     hourly = aggregate_hourly(sensors)
-    partitions = write_partitioned(hourly, archive_uri, SENSOR_HOURLY)
+    write_partitioned(hourly, archive_uri, SENSOR_HOURLY)
 
     latest_hour = render_partition_value(end - HOUR)
     fits = read_partitioned(archive_uri, FITS, as_of=lambda rendered: rendered <= latest_hour)
     calibrated = apply_fits(hourly, fits)
-    partitions += write_partitioned(calibrated, archive_uri, CALIBRATED_HOURLY)
-    if conn is not None:
-        load_partitions(conn, archive_uri, partitions)
+    write_partitioned(calibrated, archive_uri, CALIBRATED_HOURLY)
     return calibrated

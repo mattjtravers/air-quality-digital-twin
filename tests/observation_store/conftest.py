@@ -74,8 +74,8 @@ def s3_archive_uri(_moto_server, monkeypatch):
     return f"s3://{bucket}/archive"
 
 
-# A geometry-less product, used to exercise the partition primitives and the registry
-# independently of the observation schema.
+# A geometry-less product, used to exercise the partition primitives independently of the
+# observation schema.
 
 
 class ToyFrame(pa.DataFrameModel):
@@ -94,8 +94,6 @@ TOY = Product(
     key_cols=["site_id", "hour"],
     frame_model=ToyFrame,
     filename="values.parquet",
-    table="toy_values",
-    sql_dir=None,
 )
 
 

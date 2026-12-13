@@ -1,7 +1,7 @@
 """The ``aqdt`` command: one entry point for every run, whatever triggers it.
 
-Each sub-command resolves its window, constructs only the settings it needs, opens a PostGIS
-connection when the environment offers one, invokes the run, and prints one JSON line.
+Each sub-command resolves its window, constructs only the settings it needs, invokes the run, and
+prints one JSON line.
 """
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sys
 from collections import Counter
 from collections.abc import Sequence
@@ -25,7 +24,6 @@ from aqdt.calibration.schemas import CalibrationSettings, FitStatus
 from aqdt.fusion.run import krige_surfaces
 from aqdt.fusion.schemas import FusionSettings, SurfaceStatus
 from aqdt.observation_store.archive import resolve_archive_uri
-from aqdt.observation_store.postgis import DATABASE_URL_VAR, apply_schema, connect, rebuild
 from aqdt.pipeline.windows import DEFAULT_HOURS, resolve_as_of, resolve_window
 from aqdt.purpleair.ingest import ingest_purpleair
 from aqdt.purpleair.models import PurpleAirSettings
@@ -143,9 +141,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="aqdt", description="Air quality digital twin runs.")
     parser.add_argument("--archive-uri", help="archive root (default: AQDT_ARCHIVE_URI)")
     parser.add_argument(
-        "--no-postgis", action="store_true", help="never load PostGIS, even if DATABASE_URL is set"
-    )
-    parser.add_argument(
         "--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"]
     )
     commands = parser.add_subparsers(dest="command", required=True)
@@ -225,10 +220,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--end", type=_timestamp, help="window end, exclusive (default: after the latest surface)"
     )
 
-    db = commands.add_parser("db", help="PostGIS serving layer")
-    actions = db.add_subparsers(dest="action", required=True)
-    actions.add_parser("schema", help="create the tables")
-    actions.add_parser("rebuild", help="reload every table from the archive")
     return parser
 
 
@@ -291,61 +282,29 @@ def _iso(value: datetime) -> str:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-class _Connection:
-    """Opens the PostGIS connection when the environment offers one; closes it afterwards."""
-
-    def __init__(self, disabled: bool):
-        self.conn: Any = None
-        self.disabled = disabled
-
-    # @spec PIPE-PG-001, PIPE-PG-002
-    def __enter__(self) -> Any:
-        if not self.disabled and os.environ.get(DATABASE_URL_VAR):
-            self.conn = connect()
-        return self.conn
-
-    def __exit__(self, *exc_info: object) -> None:
-        if self.conn is not None:
-            self.conn.close()
-
-
-# @spec PIPE-CLI-003, PIPE-CLI-004, PIPE-CLI-005, PIPE-CLI-006, PIPE-CLI-007, PIPE-CLI-010
+# @spec PIPE-CLI-003, PIPE-CLI-004, PIPE-CLI-005, PIPE-CLI-006, PIPE-CLI-010
 # @spec PIPE-CLI-014, PIPE-WIN-005, PIPE-OUT-001, PIPE-OUT-002, PIPE-OUT-003, PIPE-OUT-006
 # @spec PIPE-CLI-015, PIPE-OUT-007, PIPE-CLI-016, PIPE-OUT-008, PIPE-CLI-018, PIPE-OUT-009
 # @spec PIPE-CLI-019, PIPE-OUT-010
-def _dispatch(args: argparse.Namespace, archive_uri: str, now: datetime) -> dict[str, Any] | None:
-    """Run the requested command and return what to print (``None`` for the db commands)."""
-    if args.command == "db":
-        url = os.environ.get(DATABASE_URL_VAR)
-        if not url:
-            raise RuntimeError(f"{DATABASE_URL_VAR} is not set; the db commands need PostGIS")
-        with _Connection(disabled=False) as conn:
-            if args.action == "schema":
-                apply_schema(conn)
-            else:
-                rebuild(conn, archive_uri)
-        return None
-
+def _dispatch(args: argparse.Namespace, archive_uri: str, now: datetime) -> dict[str, Any]:
+    """Run the requested command and return what to print."""
     if args.command == "ingest" and args.source == "purpleair":
         settings = PurpleAirSettings()
-        with _Connection(args.no_postgis) as conn:
-            summary = ingest_purpleair(settings, archive_uri, conn=conn)
+        summary = ingest_purpleair(settings, archive_uri)
         return summary.model_dump(mode="json")
 
     if args.command == "ingest" and args.source == "airnow":
         settings = AirNowSettings()
         start, end = resolve_window(now, args.start, args.end, args.hours)
         log.info("ingest airnow window [%s, %s)", _iso(start), _iso(end))
-        with _Connection(args.no_postgis) as conn:
-            summary = ingest_airnow(settings, archive_uri, start, end, conn=conn)
+        summary = ingest_airnow(settings, archive_uri, start, end)
         return summary.model_dump(mode="json")
 
     if args.command == "calibrate" and args.step == "fit":
         settings = CalibrationSettings()
         as_of = resolve_as_of(now, args.as_of)
         log.info("calibrate fit as_of %s", _iso(as_of))
-        with _Connection(args.no_postgis) as conn:
-            fits = fit_calibrations(archive_uri, as_of, settings, conn=conn)
+        fits = fit_calibrations(archive_uri, as_of, settings)
         counts = Counter(fit.status for fit in fits)
         return {
             "as_of": _iso(as_of),
@@ -415,8 +374,7 @@ def _dispatch(args: argparse.Namespace, archive_uri: str, now: datetime) -> dict
         settings = FusionSettings()
         start, end = resolve_window(now, args.start, args.end, args.hours, default_hours=FUSE_HOURS)
         log.info("fuse window [%s, %s)", _iso(start), _iso(end))
-        with _Connection(args.no_postgis) as conn:
-            frame = krige_surfaces(archive_uri, start, end, settings, conn=conn)
+        frame = krige_surfaces(archive_uri, start, end, settings)
         counts = Counter(frame["status"])
         return {
             "window_start": _iso(start),
@@ -429,12 +387,11 @@ def _dispatch(args: argparse.Namespace, archive_uri: str, now: datetime) -> dict
     settings = CalibrationSettings()
     start, end = resolve_window(now, args.start, args.end, args.hours)
     log.info("calibrate apply window [%s, %s)", _iso(start), _iso(end))
-    with _Connection(args.no_postgis) as conn:
-        frame = apply_calibrations(archive_uri, start, end, settings, conn=conn)
+    frame = apply_calibrations(archive_uri, start, end, settings)
     return {"window_start": _iso(start), "window_end": _iso(end), "rows": int(len(frame))}
 
 
-# @spec PIPE-CLI-001, PIPE-OUT-004, PIPE-OUT-005, PIPE-PG-003
+# @spec PIPE-CLI-001, PIPE-OUT-004, PIPE-OUT-005
 def main(argv: Sequence[str] | None = None, now: datetime | None = None) -> int:
     """Entry point. Exit 0 with one JSON line on stdout, or non-zero with the error on stderr."""
     parser = build_parser()
@@ -447,6 +404,5 @@ def main(argv: Sequence[str] | None = None, now: datetime | None = None) -> int:
     except Exception:
         log.exception("run failed")
         return 1
-    if result is not None:
-        print(json.dumps(result, sort_keys=True))
+    print(json.dumps(result, sort_keys=True))
     return 0

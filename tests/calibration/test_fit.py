@@ -209,25 +209,16 @@ def test_fit_run_writes_sensor_hours_and_fits(archive_uri, settings):
     assert hourly["hour"].max() == AS_OF - H
 
 
-# @spec CAL-RUN-001
-def test_fit_run_loads_partitions_when_given_a_connection(archive_uri, settings, monkeypatch):
-    loaded = []
-    monkeypatch.setattr(fit_module, "load_partitions", lambda c, u, uris: loaded.append(list(uris)))
-    conn = object()
-    fit_calibrations(archive_uri, AS_OF, settings, conn=conn)
-    (uris,) = loaded
-    assert any("/calibration/fits/as_of=2026-09-20T00/fits.parquet" in u for u in uris)
-    assert any("/calibration/sensor_hourly/date=" in u for u in uris)
-
-
 # @spec CAL-IN-003
-def test_fit_reads_the_archive_not_postgis(archive_uri, settings, monkeypatch):
-    import aqdt.observation_store.postgis as postgis
-
-    monkeypatch.setattr(
-        postgis, "connect", lambda: pytest.fail("calibration must not open PostGIS")
-    )
+def test_fit_reads_observations_and_sites_through_the_store(archive_uri, settings, monkeypatch):
+    calls: list[str] = []
+    for name in ("read_observations", "read_sites"):
+        real = getattr(fit_module, name)
+        monkeypatch.setattr(
+            fit_module, name, lambda *a, _r=real, _n=name, **k: calls.append(_n) or _r(*a, **k)
+        )
     fit_calibrations(archive_uri, AS_OF, settings)
+    assert calls.count("read_observations") == 2 and calls.count("read_sites") == 1
 
 
 # @spec CAL-RUN-003

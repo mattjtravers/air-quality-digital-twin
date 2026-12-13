@@ -109,9 +109,8 @@ USED_AT_10 = len(SENSORS) + len(COLOCATED) + 1  # n_sensors
 POINTS_AT_10 = len(SENSORS) + 1 + 1  # n_points: the co-located pair merges
 
 
-def build_archive(uri: str, orphan: bool = True) -> str:
-    """The archive above; ``orphan=False`` leaves out the calibrated row with no site record,
-    which a PostGIS load (``site_id references sites``) would reject."""
+def build_archive(uri: str) -> str:
+    """The archive above, including one calibrated row whose site has no site record."""
     sites = [
         Site(
             site_id=MONITOR[0],
@@ -158,8 +157,7 @@ def build_archive(uri: str, orphan: bool = True) -> str:
 
     rows = hour10_rows()
     rows += [calibrated(s, H10, None, FitStatus.uncalibrated) for s in UNCALIBRATED]
-    if orphan:
-        rows.append(calibrated(NO_SITE, H10, 50.0))
+    rows.append(calibrated(NO_SITE, H10, 50.0))
     rows += [calibrated(s, H11, 10.0) for s in list(SENSORS)[:5]]
     rows += [calibrated(s, H12, 7.0) for s in list(SENSORS)[:12]]
     rows += hour10_rows(offset=2.0, hour=H14)

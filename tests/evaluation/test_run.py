@@ -94,10 +94,9 @@ def _tree(root: Path) -> dict[str, tuple[int, int]]:
 
 
 # @spec EVAL-IN-001
-def test_inputs_come_from_the_archive_and_never_postgis():
+def test_inputs_come_from_the_archive_not_the_source_apis():
     package = Path(run_module.__file__).parent
     source = "\n".join(p.read_text() for p in package.glob("*.py")).lower()
-    assert "psycopg" not in source and "cursor(" not in source
     assert "purpleair.client" not in source and "airnow.client" not in source
 
 

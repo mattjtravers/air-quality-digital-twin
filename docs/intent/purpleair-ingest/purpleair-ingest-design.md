@@ -134,14 +134,13 @@ distance-aware calibration against AirNow monitors, which is a later component c
 
 ## Run
 
-`ingest_purpleair(settings, archive_uri, conn=None) -> IngestSummary`:
+`ingest_purpleair(settings, archive_uri) -> IngestSummary`:
 
 1. Fetch one snapshot for the bounding box.
 2. Zip rows; validate each into `PurpleAirSensorRecord`; collect boundary rejections.
 3. Apply QC and correction; build `Site` and `Observation` records.
 4. Write sites then observations to the store.
-5. If a PostGIS connection was given, load the partitions just written (`load_partitions`).
-6. Return the summary.
+5. Return the summary.
 
 `IngestSummary` is the observation store's summary model, with `snapshot_at` set to the
 response's `data_time_stamp`, the window fields unset, and `context` 0 (a snapshot fetches no

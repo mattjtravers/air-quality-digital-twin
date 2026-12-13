@@ -202,7 +202,7 @@ def test_a_window_without_a_kriged_hour_fails_before_writing(archive, tmp_path):
 # @spec DASH-IN-001
 def test_the_build_reads_the_archive_only():
     source = "\n".join(p.read_text() for p in PACKAGE.rglob("*.py"))
-    for forbidden in ("postgis", "psycopg", "httpx", "aqdt.purpleair", "aqdt.airnow", "connect("):
+    for forbidden in ("httpx", "aqdt.purpleair", "aqdt.airnow", "connect("):
         assert forbidden not in source, forbidden
 
 

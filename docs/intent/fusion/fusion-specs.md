@@ -8,12 +8,12 @@ prefix: FUS
 Facets: `IN` (inputs read from the archive), `PTS` (kriging points), `GRID` (the prediction grid),
 `VAR` (per-hour variogram fit and selection), `PRED` (chunked prediction), `STATUS` (hours that
 are and are not kriged), `RASTER` (the hourly surface raster), `STORE` (the `surface_fits`
-product and its PostGIS table), `RUN` (entry point), `CFG` (settings and tests), `BENCH` (the
+product), `RUN` (entry point), `CFG` (settings and tests), `BENCH` (the
 resolution benchmark).
 
 ## Inputs
 
-- [x] **FUS-IN-001**: When reading inputs for an hour, fusion shall read calibrated sensor hours from the archive through the observation store's `read_partitioned` with calibration's `calibrated_hourly` product and site coordinates through `read_sites`, and shall not read from PostGIS.
+- [x] **FUS-IN-001**: When reading inputs for an hour, fusion shall read calibrated sensor hours from the archive through the observation store's `read_partitioned` with calibration's `calibrated_hourly` product and site coordinates through `read_sites`.
 - [x] **FUS-IN-002**: When selecting the rows to krige for hour `H`, fusion shall use only `calibrated_hourly` rows with `hour == H`, `fit_status` `fitted` or `pooled`, and non-null `pm25_calibrated`.
 - [x] **FUS-IN-003**: Fusion shall not use AirNow observations or `reference_monitor` sites as kriging points.
 - [x] **FUS-IN-004**: If a selected `calibrated_hourly` row's `site_id` has no site record, then fusion shall exclude the row from the hour's points and from `n_sensors`.
@@ -68,14 +68,12 @@ resolution benchmark).
 - [x] **FUS-STORE-001**: Fusion shall define the enumeration `SurfaceStatus` (`kriged`, `insufficient_points`, `fit_failed`) and the Pydantic record `SurfaceFit` (`hour`, `status`, `n_sensors`, `n_points`, `variogram_model`, `sill`, `range_m`, `nugget`, `q1`, `q2`, `cr`, `resolution_m`, `width`, `height`, `surface_uri`, `surface_sha256`) under `aqdt.fusion.schemas`, with `hour` timezone-aware UTC.
 - [x] **FUS-STORE-002**: Fusion shall define a Pandera frame model `SurfaceFitFrame` under `aqdt.fusion.frames`, and the fusion test suite shall include the record-to-frame conformance test the observation store applies to its schemas (each record field present in the frame with matching nullability and compatible dtype, no extra data columns).
 - [x] **FUS-STORE-003**: When validating a `SurfaceFitFrame`, fusion shall reject a frame in which `hour` is not unique.
-- [x] **FUS-STORE-004**: Fusion shall define the observation-store `Product` `surface_fits` (prefix `fusion/surface_fits`, partition key `date` = UTC date of `hour`, key `(hour)`, file `surface_fits.parquet`, table `surface_fits`) and write its rows through `write_partitioned`.
-- [x] **FUS-STORE-005**: Fusion shall keep SQL under `src/aqdt/fusion/sql/` defining the table `surface_fits` with primary key `hour` and columns matching the `SurfaceFit` record.
-- [x] **FUS-STORE-006**: Fusion shall register `surface_fits` in `aqdt.registry.PRODUCTS` after calibration's products, so that the observation store's `apply_schema`, `load_partitions`, and `rebuild` handle it; fusion shall not write to PostGIS by any other path and shall load no raster into PostGIS.
+- [x] **FUS-STORE-004**: Fusion shall define the observation-store `Product` `surface_fits` (prefix `fusion/surface_fits`, partition key `date` = UTC date of `hour`, key `(hour)`, file `surface_fits.parquet`) and write its rows through `write_partitioned`.
 - [x] **FUS-STORE-007**: When an hour is kriged, fusion shall set `surface_uri` to the raster's full archive URI and `surface_sha256` to the lowercase hexadecimal SHA-256 of the raster bytes written.
 
 ## Runs
 
-- [x] **FUS-RUN-001**: Fusion shall expose `krige_surfaces(archive_uri, start, end, settings, conn=None) -> frame`, which shall process each hour `H` in `[start, end)` in ascending order — write or delete the hour's raster (FUS-RASTER-006, FUS-STATUS-005), then write the hour's `SurfaceFit` row — and, when `conn` is given, call the store's `load_partitions` with every `surface_fits` partition it wrote, and return the window's rows as a validated `SurfaceFitFrame`.
+- [x] **FUS-RUN-001**: Fusion shall expose `krige_surfaces(archive_uri, start, end, settings) -> frame`, which shall process each hour `H` in `[start, end)` in ascending order — write or delete the hour's raster (FUS-RASTER-006, FUS-STATUS-005), then write the hour's `SurfaceFit` row — and return the window's rows as a validated `SurfaceFitFrame`.
 - [x] **FUS-RUN-002**: `krige_surfaces` shall require `start` and `end` to be timezone-aware datetimes, shall convert each to UTC and truncate it to the hour before use, and shall fail with a validation error if either is naive or if `end <= start` after truncation.
 - [x] **FUS-RUN-003**: When `krige_surfaces` fails while processing an hour, every earlier hour of the window shall already have both its raster (or its absence) and its `SurfaceFit` row in the archive.
 - [x] **FUS-RUN-004**: Two `krige_surfaces` runs over the same window with the same settings against an unchanged archive shall produce equal `SurfaceFit` rows, byte-identical rasters, and byte-identical `surface_fits` partitions.
@@ -85,7 +83,7 @@ resolution benchmark).
 
 - [x] **FUS-CFG-001**: Fusion shall define `FusionSettings` (Pydantic settings) with `resolution_m` (from `AQDT_FUS_RESOLUTION_M`, default 100), `min_points` (from `AQDT_FUS_MIN_POINTS`, default 10), and `bbox` (from `AQDT_BBOX`, default `DC_METRO`), each optional in the environment.
 - [x] **FUS-CFG-002**: If `resolution_m` is not positive or `min_points` is less than 3, then fusion shall fail with a validation error naming the setting.
-- [x] **FUS-CFG-003**: Fusion tests shall run against a temporary local archive populated from small synthetic frames, with the S3 path of raster writes exercised through `moto`, and shall require neither a network connection nor a PostGIS connection except for tests of FUS-STORE-005 and FUS-STORE-006, which shall be skipped while `DATABASE_URL` is unset.
+- [x] **FUS-CFG-003**: Fusion tests shall run against a temporary local archive populated from small synthetic frames, with the S3 path of raster writes exercised through `moto`, and shall require neither a network connection nor any other service.
 
 ## Benchmark
 

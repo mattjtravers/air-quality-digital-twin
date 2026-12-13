@@ -82,25 +82,10 @@ def test_entry_point_runs_end_to_end(run):
 
 
 # @spec PA-RUN-001
-def test_conn_triggers_load_of_written_partitions(settings, recorder, archive_uri, monkeypatch):
-    loaded = []
-
-    def fake_load(conn, uri, uris):
-        loaded.append((conn, uri, list(uris)))
-
-    monkeypatch.setattr(ingest_module, "load_partitions", fake_load)
-    conn = object()
-    summary = ingest_purpleair(settings, archive_uri, conn=conn, transport=recorder.transport)
-    assert loaded == [(conn, archive_uri, summary.partitions)]
+def test_summary_names_the_archive_partitions_written(settings, recorder, archive_uri):
+    summary = ingest_purpleair(settings, archive_uri, transport=recorder.transport)
     assert len(summary.partitions) == 2  # sites + one date partition
-
-
-# @spec PA-RUN-001
-def test_without_conn_nothing_is_loaded(settings, recorder, archive_uri, monkeypatch):
-    monkeypatch.setattr(
-        ingest_module, "load_partitions", lambda *a, **k: pytest.fail("must not load")
-    )
-    ingest_purpleair(settings, archive_uri, transport=recorder.transport)
+    assert all(uri.startswith(archive_uri) for uri in summary.partitions)
 
 
 # @spec PA-RUN-002

@@ -313,7 +313,7 @@ def test_phone_width_has_no_horizontal_scroll_and_controls_take_the_keyboard(bro
 def test_dashboard_tests_need_no_network_beyond_the_smoke_test():
     here = Path(__file__).parent
     source = "\n".join(p.read_text() for p in here.glob("*.py") if p.name != Path(__file__).name)
-    for module in ("httpx", "requests", "psycopg", "boto3", "urllib.request"):
+    for module in ("httpx", "requests", "boto3", "urllib.request"):
         assert not re.search(rf"^\s*(import|from) {re.escape(module)}\b", source, re.M), module
     assert "s3://" not in source
 

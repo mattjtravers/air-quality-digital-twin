@@ -42,7 +42,7 @@ def result(archive_uri, settings):
 
 
 # @spec FUS-IN-001
-def test_inputs_come_from_the_archive_and_never_postgis(archive_uri, settings, monkeypatch):
+def test_inputs_come_from_the_archive(archive_uri, settings, monkeypatch):
     seen: list = []
     real = run_module.read_partitioned
 
@@ -53,9 +53,6 @@ def test_inputs_come_from_the_archive_and_never_postgis(archive_uri, settings, m
     monkeypatch.setattr(run_module, "read_partitioned", spy)
     krige_surfaces(archive_uri, H10, H11, settings)
     assert CALIBRATED_HOURLY in seen
-    package = Path(run_module.__file__).parent
-    source = "\n".join(p.read_text() for p in package.glob("*.py")).lower()
-    assert "psycopg" not in source and "cursor(" not in source
 
 
 # --- Statuses -------------------------------------------------------------------------------
@@ -224,25 +221,6 @@ def test_rasters_and_rows_are_written_hour_by_hour_in_order(archive_uri, setting
         ("raster", surface_key(H11)),
         ("row", (H11,)),
     ]
-
-
-# @spec FUS-RUN-001
-def test_given_a_connection_the_run_loads_the_partitions_it_wrote(
-    archive_uri, settings, monkeypatch
-):
-    loaded: list = []
-    monkeypatch.setattr(
-        run_module, "load_partitions", lambda conn, uri, parts: loaded.append((conn, uri, parts))
-    )
-    conn = object()
-    krige_surfaces(archive_uri, H10, H12, settings, conn=conn)
-    ((got_conn, got_uri, parts),) = loaded
-    assert got_conn is conn and got_uri == archive_uri
-    assert set(parts) == {f"{archive_uri}/fusion/surface_fits/date=2026-09-20/surface_fits.parquet"}
-
-    loaded.clear()
-    krige_surfaces(archive_uri, H10, H12, settings)
-    assert loaded == []
 
 
 # @spec FUS-RUN-002

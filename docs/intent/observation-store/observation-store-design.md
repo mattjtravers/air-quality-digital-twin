@@ -9,27 +9,24 @@ prefix: OBS
 
 The observation store is the one place where point observations from every source converge. It
 owns the canonical `Site` and `Observation` schemas, the QC flag vocabulary all ingesters share, the
-GeoParquet archive that is the system of record, and the load of that archive into PostGIS for
-spatial query and GIS tooling. Source ingesters produce validated `Observation` and `Site` records
+GeoParquet archive that is the system of record. Source ingesters produce validated `Observation` and `Site` records
 and hand them to the store; nothing else writes observations or sites.
 
-The store also owns the *mechanics* of partitioned GeoParquet writing and PostGIS upserting, and
-exposes them as primitives so that downstream components (calibration, fusion) write their derived
-products with the same determinism, atomicity, and validation guarantees under their own archive
-prefixes and tables. Those components own their products' schemas; the store owns how any product
-lands on disk and in the database.
+The store also owns the *mechanics* of partitioned GeoParquet writing, and exposes them as
+primitives so that downstream components (calibration, fusion) write their derived products with
+the same determinism, atomicity, and validation guarantees under their own archive prefixes. Those
+components own their products' schemas; the store owns how any product lands on disk.
 
 Guiding principles, in order of precedence when they conflict:
 
-1. **The archive is truth; PostGIS is a cache.** The archive lives in durable object storage (S3)
-   that outlives any Codespace. Anything in PostGIS can be regenerated from the archive with one
-   command. Nothing is ever written to PostGIS that is not first in the archive.
+1. **The archive is truth.** The archive lives in durable object storage (S3) that outlives any
+   Codespace, and every component reads it directly; there is no second copy to keep in sync.
 2. **Deterministic writes.** Given the same input records, a write produces the same bytes on
    disk. Re-running a window is safe; nothing in a stored row depends on when it was written.
 3. **Raw stays raw.** Every observation keeps its source's raw values and the raw source record it
    was parsed from. QC adds flags; it never edits or removes values.
-4. **Open in anything.** GeoParquet with a standard geometry column and PostGIS with EPSG:4326
-   point geometry — both readable by QGIS, GeoPandas, and DuckDB without this project's code.
+4. **Open in anything.** GeoParquet with a standard EPSG:4326 geometry column, readable by QGIS,
+   GeoPandas, and DuckDB without this project's code.
 
 ## Canonical Schemas
 
@@ -281,7 +278,7 @@ mock honours.
 Every archive product — observations, sites, and each downstream component's outputs — is
 described by one `Product` definition and written and read by two primitives.
 
-`Product(prefix, partition_keys, key_cols, frame_model, filename, table, sql_dir)`:
+`Product(prefix, partition_keys, key_cols, frame_model, filename)`:
 
 - `prefix` — path under `archive_uri` (`""` for observations and sites, `calibration/fits` for
   calibration fits).
@@ -293,8 +290,6 @@ described by one `Product` definition and written and read by two primitives.
 - `key_cols` — the merge key within a partition.
 - `frame_model` — the Pandera model every partition is validated against.
 - `filename` — the object name inside a partition directory.
-- `table`, `sql_dir` — the PostGIS table the product loads into and the directory of ordered SQL
-  files that create it.
 
 `write_partitioned(frame, archive_uri, product)` validates `frame` against `product.frame_model`
 (all checks except sortedness), renders the partition keys, groups rows by them, and for each
@@ -310,11 +305,6 @@ Both primitives carry the same guarantees as the observation writes: determinist
 identical input, one atomic object per partition, one writer per partition (compare-and-swap),
 validation on the way in and out. A product whose frame has a `geometry` column is written as GeoParquet; one
 without is plain Parquet.
-
-The registry `aqdt.registry.PRODUCTS` lists every product in the project in load order —
-`sites`, `observations`, then each downstream component's products. It is the one place the
-PostGIS layer looks to learn what to create and load; a component adds its products there and
-nowhere else.
 
 ### Guarded objects
 
@@ -361,66 +351,7 @@ latest time any of its rows could have been written or revised. `read_partitione
 partitions through the same matching, so the two never disagree about which objects a filter
 covers.
 
-## PostGIS Serving Layer
-
-### Schema
-
-```sql
-sites (
-  site_id            text primary key,
-  source             text not null,
-  source_native_id   text not null,
-  site_type          text not null,
-  name               text,
-  latitude           double precision not null,
-  longitude          double precision not null,
-  geom               geometry(Point, 4326) not null
-)
--- index: gist(geom)
-
-observations (
-  site_id            text not null references sites(site_id),
-  source             text not null,
-  observed_at        timestamptz not null,
-  latitude           double precision not null,
-  longitude          double precision not null,
-  pm25_raw           double precision,
-  pm25_channel_a     double precision,
-  pm25_channel_b     double precision,
-  humidity           double precision,
-  pm25_corrected     double precision,
-  qc_flags           text[] not null,
-  raw                jsonb not null,
-  geom               geometry(Point, 4326) not null,
-  primary key (site_id, observed_at)
-)
--- indexes: gist(geom), btree(observed_at), btree(source, observed_at)
-```
-
-The schema lives as ordered SQL files under `src/aqdt/observation_store/sql/` and is applied by
-`apply_schema(conn)`, which is idempotent (`create ... if not exists`).
-
-### Load
-
-Data flows one way, archive → PostGIS, through three functions driven by the product registry:
-
-- `apply_schema(conn)` applies every registered product's SQL files, in registry order, with
-  `create ... if not exists`.
-- `load_partitions(conn, archive_uri, partition_uris)` reads each named partition, identifies its
-  product from its path, and upserts it (`insert ... on conflict do update` on the product's
-  `key_cols`) in one transaction per partition, in registry order so that sites land before
-  anything that references them. This is how a run refreshes PostGIS: every run entry point —
-  the ingesters' and the downstream components' — accepts an optional `conn` and, when one is
-  given, ends by loading the partitions it just wrote. Without a `conn` a run touches the archive
-  only.
-- `rebuild(conn, archive_uri)` truncates every registered table and loads every partition of
-  every product. This is the one-command recovery the HLD requires and what `postCreateCommand`
-  runs, so a brand-new Codespace comes up populated from S3.
-
-Upserting is internal to the store; no component writes to PostGIS by any other path. Connection
-is `DATABASE_URL` from the environment (docker-compose default in the Codespace).
-
-### Environment
+## Environment
 
 - Configuration is environment variables only, never files in the repo:
 
@@ -430,7 +361,6 @@ is `DATABASE_URL` from the environment (docker-compose default in the Codespace)
   | `AQDT_BBOX` | Optional override of the `DC_METRO` extent | Unset in normal operation |
   | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | S3 credentials | Codespaces secrets; repository secrets on Actions |
   | `AWS_DEFAULT_REGION` | S3 region | Codespaces secret; repository variable on Actions |
-  | `DATABASE_URL` | PostGIS connection | docker-compose default; unset on Actions runners |
 
   An archive operation invoked without an explicit `archive_uri` reads `AQDT_ARCHIVE_URI`; if it
   is unset the operation fails immediately with an error naming the variable, rather than falling
@@ -446,14 +376,12 @@ is `DATABASE_URL` from the environment (docker-compose default in the Codespace)
   bucket is run, and a non-`s3://` URI is not checked, which is what keeps local and offline
   archives working.
 
-- Devcontainer: `docker-compose.yml` with the app container and a `postgis/postgis` service;
-  `devcontainer.json` references it via `dockerComposeFile`. `postCreateCommand` runs
-  `uv sync --all-groups`, `apply_schema`, and `rebuild`. The same script also installs
-  Playwright's Chromium for the dashboard's browser smoke test (`DASH-TEST-003`).
-- CI: GitHub Actions `services:` block running the same `postgis/postgis` image. Archive tests run
-  against a temporary local directory; the S3 code path is exercised with `moto` (in-process S3
-  mock), so CI needs no AWS credentials. Tests that need a database use `DATABASE_URL` and are
-  skipped when it is unset.
+- Devcontainer: a single application container from a plain image, declared directly in
+  `devcontainer.json`. `postCreateCommand` installs GDAL and runs `uv sync --all-groups`. The same
+  script also installs Playwright's Chromium for the dashboard's browser smoke test
+  (`DASH-TEST-003`).
+- CI: archive tests run against a temporary local directory; the S3 code path is exercised with
+  `moto` (in-process S3 mock), so CI needs no AWS credentials and no service containers.
 
 ## Package Layout
 
@@ -465,9 +393,6 @@ src/aqdt/
     products.py    # Product definition; the observation and site products
     archive.py     # write_partitioned / read_partitioned / partition_objects, replace_object,
                    # observation/site wrappers
-    postgis.py     # apply_schema, load_partitions, rebuild
-    sql/           # ordered schema files
-  registry.py      # PRODUCTS: every product in the project, in load order
   purpleair/       # purpleair-ingest segment
   airnow/          # airnow-ingest segment
   calibration/     # calibration segment
@@ -499,20 +424,16 @@ tests/
 | S3 in tests | Local temp directory for most tests; `moto` for the S3-specific path | No credentials in CI and no network; `moto` runs in-process and exercises the boto3 calls the store actually makes. |
 | Test fixtures | Small committed source-payload fixtures under `tests/fixtures/` | Determinism without credentials; fixtures double as documentation of each source's payload shape. |
 | Record vs. frame schema | Pydantic record models are canonical; Pandera frame models restate them plus frame-level invariants; a conformance test keeps them aligned | Frame invariants (uniqueness, sortedness, geometry) have no record-level source, so the frame models cannot simply be generated from the records. A test is the cheapest thing that catches drift between the two. |
-| Read return type | Validated GeoDataFrame | Every consumer (PostGIS load, calibration, fusion) works on frames; record round-trips on bulk reads are the slow shape. |
+| Read return type | Validated GeoDataFrame | Every consumer (calibration, fusion, evaluation, dashboard) works on frames; record round-trips on bulk reads are the slow shape. |
 | Duplicate keys within one write batch | Fail validation | A within-batch duplicate is an ingester defect, and silently resolving it would hide the bug. Cross-run merging is a different, intended case. |
 | Latest observation per site | Computed at query time as `max(observed_at)` over the site's observations | Sites are merged incoming-wins, so a stored timestamp would regress whenever an older window is backfilled; keeping it right would need a per-column merge rule in the generic writer or a read-before-write in every ingester. At this volume the aggregate is free. |
 | Trusted-observation definition | `qc_flags == []` | One rule, no second field to keep consistent; downstream stages that want to tolerate specific flags filter on the list. |
 | Boundary validation failures | Counted and reported by the ingester; not stored as observations | A record that cannot be parsed into the schema is not an observation; flag-never-drop governs observations that exist. Whether to persist rejects for audit is open (see below). |
-| PostGIS access | `psycopg` with explicit SQL | Upsert semantics need `on conflict`; explicit SQL keeps the dependency set to one driver and the schema in plain files a DBA can read. |
-| Schema migrations | Ordered SQL files, idempotent `create if not exists` | A handful of tables and no ORM; revisit when a destructive change is needed. |
 | GeoParquet writer | GeoPandas `to_parquet` | GeoPandas writes standards-compliant GeoParquet metadata and is already the read tool of choice. |
-| Write mechanics for derived products | Store exposes `write_partitioned` / `read_partitioned` over a `Product` definition; products own their schemas and tables | One implementation of determinism, atomicity, and validation is easier to get right and keep right than one per component, and leaving schema ownership with each component keeps the store from being a bottleneck for every later layer's design. |
+| Write mechanics for derived products | Store exposes `write_partitioned` / `read_partitioned` over a `Product` definition; products own their schemas | One implementation of determinism, atomicity, and validation is easier to get right and keep right than one per component, and leaving schema ownership with each component keeps the store from being a bottleneck for every later layer's design. |
 | Whole-object writes | `replace_object(archive_uri, key, produce)`: token first, then `produce()`, then a conditional write or delete; retried from the token on refusal | An artifact with no rows to merge still needs atomic replacement and one writer at a time; calling `produce()` inside the guarded section lets the caller's inputs be as fresh as the token, so no older version can replace a newer one. |
 | Partition keys | Derived by functions on the frame, rendered to strings | The observation key `date` is a function of `observed_at`, and frame models forbid extra columns; deriving keeps the archive schema equal to the record schema. |
 | Partition directory style | Hive `key=value` for every key, including `source` | Uniform Hive layout lets pyarrow and DuckDB discover partitions without hints. |
-| How PostGIS learns about products | A registry module listing every product in load order | A single ordered list gives `rebuild` and `load_partitions` one source of truth, keeps the store from importing its own consumers, and leaves exactly one write path into PostGIS. |
-| When PostGIS is refreshed | Each run loads the partitions it wrote, when given a connection | Runs return their touched partitions for exactly this; an optional connection keeps tests and offline work archive-only while letting a routine run leave PostGIS current. |
 | Import package name | `aqdt`, `src/` layout | Short name for a package imported everywhere; `src/` layout keeps tests running against the installed package, not the working directory. |
 
 ## Open Questions & Future Decisions
@@ -533,5 +454,4 @@ tests/
 
 - `docs/high-level-design.md` — Persistence and QC decisions this component implements.
 - GeoParquet specification (geometry column encoding and file metadata).
-- PostGIS `geometry(Point, 4326)`, GiST indexing.
 - Pydantic v2 — model validation and JSON Schema export.

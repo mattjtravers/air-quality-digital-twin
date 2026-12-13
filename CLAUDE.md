@@ -14,14 +14,13 @@ The HLD (`docs/high-level-design.md`) and ten leaf LLDs under `docs/intent/` —
 `pipeline` (`PIPE`), and `infrastructure` (`INFRA`) — are drafted with EARS specs and tests
 beside each, and all ten segments are implemented: nine under `src/aqdt/` (`observation_store/`,
 `purpleair/`, `airnow/`, `calibration/`, `fusion/`, `evaluation/`, `maps/`, `dashboard/` (with
-its static front end in `dashboard/web/`), `pipeline/`, plus `registry.py` listing every archive
-product in load order) and the infrastructure as SAM templates and the dispatch Lambda under
+its static front end in `dashboard/web/`), `pipeline/`) and the infrastructure as SAM templates and the dispatch Lambda under
 `infra/`, with `samconfig.toml` and `bin/schedules.sh`.
 The `[x]`/`[ ]`/`[D]` markers in each `*-specs.md` are the authoritative progress record. Read
 the HLD first, then the LLD for the segment being touched; the LLDs are the source of truth for
 schemas, API contracts, QC rules, and package layout (tests mirror `src/aqdt/` under `tests/`).
 Every run is invoked through the `aqdt` CLI (`aqdt ingest purpleair|airnow`, `aqdt calibrate
-fit|apply`, `aqdt fuse`, `aqdt evaluate [influence|holdout]`, `aqdt dashboard build`, `aqdt db schema|rebuild`); the
+fit|apply`, `aqdt fuse`, `aqdt evaluate [influence|holdout]`, `aqdt dashboard build`); the
 five run workflows `.github/workflows/{ingest-*,calibrate-*,fuse}.yaml` and the dashboard
 workflow `.github/workflows/dashboard.yaml` (which publishes the site to GitHub Pages) invoke it
 and declare `workflow_dispatch` as their only trigger. `aqdt evaluate` is on demand only (no
@@ -35,9 +34,10 @@ test skips without it.
 Key architectural facts to keep in mind (rationale in the HLD):
 
 - Runs are idempotent, time-windowed batch, executed on GitHub Actions and triggered by
-  EventBridge Scheduler — no resident daemon, no orchestrator yet. Runners have no PostGIS; they write the S3 archive only.
-- The GeoParquet archive in S3 is the system of record; PostGIS (docker-compose sidecar in the
-  Codespace) is a rebuildable cache. The Codespace and everything in it is disposable.
+  EventBridge Scheduler — no resident daemon, no orchestrator yet. Every run writes the S3
+  archive only.
+- The GeoParquet + COG archive in S3 is the system of record and the only store; every
+  component reads it directly. The Codespace and everything in it is disposable.
 - QC flags, never drops. Raw values and the raw source record are always preserved.
 - Pydantic validates records and API payloads; Pandera validates dataframes.
 - All configuration is environment variables (Codespaces secrets; repository secrets/variables
@@ -46,9 +46,9 @@ Key architectural facts to keep in mind (rationale in the HLD):
   the variable list.
 
 The devcontainer installs GDAL (`gdal-bin`, `libgdal-dev`) and `libspatialindex-dev`, and VS Code
-is configured with the QGIS extension. A PostGIS sidecar runs via `.devcontainer/docker-compose.yml`
-(and as a `services:` block in CI) with `DATABASE_URL` preset; PostGIS tests skip when it is unset.
-Archive tests use a temp directory or `moto`, so no AWS credentials are needed to run the suite.
+is configured with the QGIS extension. The devcontainer is a single image with no service
+containers. Archive tests use a temp directory or `moto`, so no AWS credentials are needed to
+run the suite.
 
 ## Workflow
 

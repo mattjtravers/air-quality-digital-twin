@@ -7,7 +7,7 @@ prefix: OBS
 
 Facets: `SCHEMA` (record models and enumerations), `FLAG` (QC flag vocabulary), `FRAME` (Pandera
 frame models), `ARCHIVE` (GeoParquet archive layout, writes, reads, and the partition primitives),
-`PG` (PostGIS schema and load), `ENV` (configuration, devcontainer, CI).
+`ENV` (configuration, devcontainer, CI).
 
 ## Canonical Schemas
 
@@ -32,7 +32,7 @@ frame models), `ARCHIVE` (GeoParquet archive layout, writes, reads, and the part
 ## QC Flag Vocabulary
 
 - [x] **OBS-FLAG-001**: The observation store shall define the `QcFlag` enumeration with exactly the members `missing_value`, `out_of_range`, `channel_missing`, `channel_disagreement`, `flatline`, and `site_id_unresolved`; ingesters shall raise no flag outside this enumeration.
-- [x] **OBS-FLAG-002**: The `QcFlag` enumeration shall serialize each member as its lowercase snake_case name, so that `qc_flags` values in the archive and in PostGIS are readable without project code.
+- [x] **OBS-FLAG-002**: The `QcFlag` enumeration shall serialize each member as its lowercase snake_case name, so that `qc_flags` values in the archive are readable without project code.
 - [x] **OBS-FLAG-003**: The observation store shall not define a staleness flag nor store a per-site latest-observation timestamp; a site's latest observation and its age shall be computed at query time as `max(observed_at)` over its observations by the consumer.
 
 ## Frame Models
@@ -72,7 +72,7 @@ frame models), `ARCHIVE` (GeoParquet archive layout, writes, reads, and the part
 - [x] **OBS-ARCHIVE-011**: When `write_observations` or `write_sites` is called with an empty record set, the observation store shall write nothing, create no files, and return an empty list.
 - [x] **OBS-ARCHIVE-012**: Two `write_observations` calls with equal record sets against archives in the same prior state shall produce byte-identical partition objects.
 - [x] **OBS-ARCHIVE-013**: When `write_sites(records, archive_uri)` is called, the observation store shall build and validate a `SitesFrame` (all checks except sortedness), merge it on `site_id` into the per-source `sites.parquet` with the incoming row replacing any stored row with the same key, sort by `site_id`, validate, and write the whole file as one atomic object.
-- [x] **OBS-ARCHIVE-014**: The observation store shall define `Product(prefix, partition_keys, key_cols, frame_model, filename, table, sql_dir)`, where `partition_keys` is an ordered mapping of key name to a function of the frame returning each row's partition value (rendered to a path segment per OBS-ARCHIVE-022), and shall expose `write_partitioned(frame, archive_uri, product)`, which shall validate `frame` against `product.frame_model` (all checks except sortedness), render the partition keys, group rows by them, perform the read-merge-write of OBS-ARCHIVE-008 and OBS-ARCHIVE-009 on `product.key_cols` for each group at `{archive_uri}/{prefix}/{k1}={v1}/.../{filename}`, and return the partition URIs written.
+- [x] **OBS-ARCHIVE-014**: The observation store shall define `Product(prefix, partition_keys, key_cols, frame_model, filename)`, where `partition_keys` is an ordered mapping of key name to a function of the frame returning each row's partition value (rendered to a path segment per OBS-ARCHIVE-022), and shall expose `write_partitioned(frame, archive_uri, product)`, which shall validate `frame` against `product.frame_model` (all checks except sortedness), render the partition keys, group rows by them, perform the read-merge-write of OBS-ARCHIVE-008 and OBS-ARCHIVE-009 on `product.key_cols` for each group at `{archive_uri}/{prefix}/{k1}={v1}/.../{filename}`, and return the partition URIs written.
 - [x] **OBS-ARCHIVE-022**: When rendering a partition key, the observation store shall render a date as `YYYY-MM-DD`, a datetime as `YYYY-MM-DDTHH` (UTC), and a string as itself, so that the same key value always yields the same path.
 - [x] **OBS-ARCHIVE-015**: The observation store shall expose `read_partitioned(archive_uri, product, **filters)`, where each filter is a literal (matched by equality against the rendered key) or a predicate on the rendered key string, which shall read every partition under `{archive_uri}/{product.prefix}/` whose keys satisfy every filter and return a single frame validated against `product.frame_model`.
 - [x] **OBS-ARCHIVE-016**: `write_observations`, `write_sites`, `read_observations`, and `read_sites` shall be implemented as calls to `write_partitioned` and `read_partitioned` with the observation and site `Product` definitions, so that the determinism, atomicity, and validation guarantees have one implementation.
@@ -83,30 +83,13 @@ frame models), `ARCHIVE` (GeoParquet archive layout, writes, reads, and the part
 - [x] **OBS-ARCHIVE-031**: When `partition_objects(archive_uri, product, **filters)` is called, the observation store shall return, without reading their contents and sorted by key, one `ObjectInfo` per partition object that `read_partitioned` would read for the same filters, with `key` relative to the archive root, `size` in bytes, and `etag` and `last_modified` (UTC) where the filesystem reports them and `None` otherwise.
 - [D] **OBS-ARCHIVE-021**: The observation store shall record a `schema_version` entry in each archive file's Parquet metadata so that a later incompatible `Observation` change can detect and migrate older partitions.
 
-## PostGIS Serving Layer
-
-- [x] **OBS-PG-001**: The observation store shall keep its PostGIS schema as ordered SQL files under `src/aqdt/observation_store/sql/`, defining a `sites` table (`site_id text primary key`, `source`, `source_native_id`, `site_type`, `name`, `latitude`, `longitude`, `geom geometry(Point, 4326)`) and an `observations` table (`site_id references sites`, `source`, `observed_at timestamptz`, `latitude`, `longitude`, `pm25_raw`, `pm25_channel_a`, `pm25_channel_b`, `humidity`, `pm25_corrected`, `qc_flags text[]`, `raw jsonb`, `geom geometry(Point, 4326)`, primary key `(site_id, observed_at)`), with nullability matching the `Site` and `Observation` records.
-- [x] **OBS-PG-002**: The PostGIS schema shall include a GiST index on `sites.geom`, a GiST index on `observations.geom`, a B-tree index on `observations.observed_at`, and a B-tree index on `observations (source, observed_at)`.
-- [x] **OBS-PG-003**: When `apply_schema(conn)` is called, the observation store shall apply the SQL files of every product in `aqdt.registry.PRODUCTS`, in registry order, using `create ... if not exists` statements, so that calling it against an already-initialized database succeeds and changes nothing.
-- [x] **OBS-PG-012**: The project shall define `aqdt.registry.PRODUCTS`, an ordered list of every archive product (`sites`, `observations`, then each downstream component's products), and the observation store shall consult only this list to learn which tables to create, which partitions to load, and in what order.
-- [x] **OBS-PG-004**: When `load_partitions(conn, archive_uri, partition_uris)` is called, the observation store shall identify each partition's product from its path, read it, and upsert it into the product's table using `insert ... on conflict do update` on the product's `key_cols`, one transaction per partition, processing partitions in registry order so that sites are loaded before any table that references them.
-- [x] **OBS-PG-005**: When `rebuild(conn, archive_uri)` is called, the observation store shall truncate every registered product's table, then load every partition of every registered product from the archive in registry order, so that the database afterwards equals the archive's contents.
-- [x] **OBS-PG-006**: The observation store's upsert shall be internal to `load_partitions` and `rebuild`; no other module in the project shall write to PostGIS.
-- [x] **OBS-PG-007**: When upserting a `SitesFrame` or `ObservationsFrame` into PostGIS, the observation store shall populate `geom` from the frame's `geometry` column as EPSG:4326 points.
-- [x] **OBS-PG-008**: Two consecutive `load_partitions` calls over the same partitions with an unchanged archive shall leave the row count and row contents of every loaded table unchanged after the second call.
-- [x] **OBS-PG-009**: The observation store shall write to PostGIS only rows read from the archive; no code path shall insert a row into any registered table that is not first in the archive.
-- [x] **OBS-PG-010**: The observation store shall access PostGIS through `psycopg` with explicit SQL and shall not depend on an ORM or on GeoPandas' `to_postgis`.
-- [x] **OBS-PG-011**: The observation store shall open its PostGIS connection using the `DATABASE_URL` environment variable.
-
 ## Environment
 
-- [x] **OBS-ENV-001**: The observation store shall read its configuration exclusively from the environment variables `AQDT_ARCHIVE_URI` (archive root) and `DATABASE_URL` (PostGIS connection), with S3 credentials taken from the standard `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` variables; no configuration shall be read from a file in the repository.
+- [x] **OBS-ENV-001**: The observation store shall read its configuration exclusively from the environment variable `AQDT_ARCHIVE_URI` (archive root), with S3 credentials taken from the standard `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` variables; no configuration shall be read from a file in the repository.
 - [x] **OBS-ENV-002**: If `AQDT_ARCHIVE_URI` is unset when an archive operation is requested without an explicit `archive_uri`, then the observation store shall fail with an error naming the missing variable.
-- [x] **OBS-ENV-003**: The devcontainer shall be defined by a `docker-compose.yml` with the application container and a `postgis/postgis` service, referenced from `devcontainer.json` via `dockerComposeFile`, with `DATABASE_URL` defaulting to that service.
-- [x] **OBS-ENV-004**: The devcontainer `postCreateCommand` shall run `uv sync --all-groups`, `apply_schema`, and `rebuild`, so that a new Codespace reaches a populated, queryable PostGIS with no manual step.
+- [x] **OBS-ENV-003**: The devcontainer shall be defined by `devcontainer.json` alone, naming a single application `image` and no `docker-compose.yml` or service containers.
+- [x] **OBS-ENV-004**: The devcontainer `postCreateCommand` shall install GDAL and run `uv sync --all-groups`, so that a new Codespace can run every `aqdt` command against the archive with no manual step.
 - [x] **OBS-ENV-005**: Observation store tests that exercise the S3 code path shall run against an in-process S3 mock (`moto`) and all other archive tests against a temporary local directory, so that the test suite needs no AWS credentials and no network.
-- [x] **OBS-ENV-006**: While `DATABASE_URL` is unset, tests that require a PostGIS connection shall be skipped rather than fail.
-- [x] **OBS-ENV-007**: CI shall provide a `postgis/postgis` service container and set `DATABASE_URL` so that the PostGIS tests run on every push and pull request.
 - [x] **OBS-ENV-008**: The project shall be installed as the import package `aqdt` from a `src/` layout declared in `pyproject.toml`, so that tests run against the installed package.
 - [x] **OBS-ENV-009**: The observation store shall define the constant `ARCHIVE_BUCKET`, naming the S3 bucket the project's archive is held in, as a code default in the same manner as `DC_METRO` (OBS-SCHEMA-016) — the bucket is a fact about the project, not a deployment detail.
 - [x] **OBS-ENV-010**: If the archive URI taken from `AQDT_ARCHIVE_URI` is an `s3://` URI whose bucket is not `ARCHIVE_BUCKET`, then the observation store shall fail before any read or write with an error naming both the bucket found and the bucket expected. A URI passed explicitly as an argument, and a URI that is not `s3://`, shall not be subject to this check, so that local and offline archives and a deliberately chosen bucket remain available.

@@ -27,7 +27,7 @@ Principles, in order of precedence when they conflict:
    in the same raster and at the same time.
 3. **A function of the archive.** Given the archive as of a run, an hour's surface is fully
    determined; re-running the hour against an unchanged archive writes the same bytes. Fusion
-   reads the archive only, never PostGIS.
+   reads the archive only.
 4. **Bounded memory at any resolution.** Prediction is chunked, so a finer grid costs time, not
    memory; the grid resolution is chosen by what a scheduled run can finish, not by what fits in
    RAM.
@@ -127,7 +127,7 @@ One two-band Cloud-Optimized GeoTIFF per kriged hour:
   internal tiles, internal overviews (the GDAL COG driver's defaults where they exist).
 - Self-describing: band descriptions and units, and dataset tags `hour`, `variogram_model`,
   `sill`, `range_m`, `nugget`, `n_points`, so the file is interpretable in QGIS or rioxarray with
-  no project code and no PostGIS.
+  no project code.
 - Deterministic: identical inputs produce identical bytes (no timestamp tags).
 
 QGIS opens it directly from the archive (`/vsis3/<bucket>/<prefix>/fusion/surfaces/...`).
@@ -149,12 +149,8 @@ Fields describing the variogram or the raster are null unless `status = kriged`.
 ```
 
 `surface_fits` is an observation-store `Product` (prefix `fusion/surface_fits`, partition key
-`date` = UTC date of `hour`, key `(hour)`, file `surface_fits.parquet`, table `surface_fits`)
-registered in `aqdt.registry.PRODUCTS` after calibration's products, with a Pydantic record,
-a Pandera frame model, the record-to-frame conformance test, and SQL under
-`src/aqdt/fusion/sql/`. That registration is how PostGIS gets the table: `apply_schema` creates
-it, `load_partitions` loads it after a run, `rebuild` reloads it. Fusion never writes to PostGIS
-otherwise, and the rasters are never loaded into it.
+`date` = UTC date of `hour`, key `(hour)`, file `surface_fits.parquet`)
+with a Pydantic record, a Pandera frame model, and the record-to-frame conformance test.
 
 ### Writing a raster
 
@@ -179,10 +175,9 @@ run over the hour repairs it.
 
 ## Runs
 
-`krige_surfaces(archive_uri, start, end, settings, conn=None) -> frame` — for every hour `H` in
+`krige_surfaces(archive_uri, start, end, settings) -> frame` — for every hour `H` in
 the half-open window `[start, end)`, in order: read the hour's inputs, krige, write or delete the
-raster, write the hour's `SurfaceFit` row. Given a PostGIS connection, the run ends by loading
-the `surface_fits` partitions it wrote through the store's `load_partitions`. Returns the rows as a validated
+raster, write the hour's `SurfaceFit` row. Returns the rows as a validated
 frame. `start` and `end` must be tz-aware; each is converted to UTC and truncated to the hour, and
 a naive value or `end ≤ start` fails validation.
 
@@ -223,7 +218,6 @@ src/aqdt/fusion/
   raster.py     # encode_surface (COG bytes), surface paths
   run.py        # krige_surfaces
   benchmark.py  # resolution benchmark (python -m aqdt.fusion.benchmark)
-  sql/          # surface_fits table
 tests/fusion/
 ```
 
@@ -246,7 +240,7 @@ Dependencies: `pykrige`, `rasterio` (its wheels bundle GDAL with the COG driver)
 | Uncertainty output | Kriging variance, in the same raster as the estimate | The variance is what ordinary kriging computes and is additive in later error budgets; one file per hour keeps estimate and uncertainty from drifting apart. |
 | Surface format | Two-band Cloud-Optimized GeoTIFF per hour | A 2-D surface is a raster; a COG streams from S3 into QGIS and GDAL by HTTP range requests and opens in rioxarray, with no project code. Byte-for-byte determinism holds for a given GDAL build, which `uv.lock` pins through the `rasterio` wheel for every environment. |
 | Raster write | Store's guarded-object primitive; token taken before inputs are read | Gives a whole-object write the same atomicity and one-writer guarantee as a partition, and guarantees no older surface ever replaces a newer one. |
-| Fit metadata | `surface_fits` product, one row per hour, loaded into PostGIS | Which hours have surfaces and how they were fitted becomes a SQL query, while PostGIS holds no cells. |
+| Fit metadata | `surface_fits` product, one row per hour | Which hours have surfaces and how they were fitted is one small Parquet read, while the cells stay in the rasters. |
 | Every hour gets a row | Yes, including `insufficient_points` and `fit_failed` | "What is the surface for hour H?" always has an answer; a missing surface is a recorded fact, not an absence. |
 | Raster deleted when an hour stops being kriged | Yes | A raster exists exactly when its row says `kriged`, so the archive never serves a surface its own metadata disowns. |
 | Partitioning | By UTC date for both products | Twenty-four objects per day directory is easy to browse in QGIS and keeps the fits product to one small Parquet file per day. |
@@ -275,8 +269,7 @@ Dependencies: `pykrige`, `rasterio` (its wheels bundle GDAL with the COG driver)
 
 ## References
 
-- `docs/high-level-design.md` — Fusion; Fusion is observational; Gridded fields live outside
-  PostGIS.
+- `docs/high-level-design.md` — Fusion; Fusion is observational; Gridded fields are rasters.
 - `docs/intent/calibration/calibration-design.md` — `CalibratedHourly` semantics.
 - `docs/intent/observation-store/observation-store-design.md` — `Product`, `write_partitioned`,
   one writer per partition, the guarded-object primitive.

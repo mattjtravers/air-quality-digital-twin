@@ -140,12 +140,6 @@ def test_dispatch_inputs_map_to_command_options(workflow):
         assert (dispatch["inputs"][input_name].get("required", False)) is False, name
 
 
-# @spec PIPE-SCHED-007
-def test_no_workflow_sets_database_url(workflow):
-    name, _, _ = workflow
-    assert "DATABASE_URL" not in (WORKFLOWS / name).read_text(), name
-
-
 # @spec PIPE-SCHED-008
 @pytest.mark.parametrize("name", [*sorted(EXPECTED), DASHBOARD])
 def test_no_workflow_writes_to_the_repository(name):
@@ -161,10 +155,10 @@ def test_no_workflow_writes_to_the_repository(name):
     assert "contents: write" not in str(wf.get("permissions", ""))
 
 
-# @spec PIPE-SCHED-007, PIPE-SCHED-009
-def test_dashboard_workflow_sets_no_database_and_gates_no_job():
+# @spec PIPE-SCHED-009
+def test_dashboard_workflow_gates_no_job():
     text = (WORKFLOWS / DASHBOARD).read_text()
-    assert "DATABASE_URL" not in text and "AQDT_SCHEDULES_ENABLED" not in text
+    assert "AQDT_SCHEDULES_ENABLED" not in text
     for name, job in load(DASHBOARD)["jobs"].items():
         assert "if" not in job, name
 
@@ -302,5 +296,5 @@ def test_pipeline_tests_need_no_network_or_database():
     here = Path(__file__).parent
     others = [p for p in here.glob("*.py") if p.name != Path(__file__).name]
     source = "\n".join(p.read_text() for p in others)
-    assert "import httpx" not in source and "import psycopg" not in source
+    assert "import httpx" not in source
     assert "requests." not in source

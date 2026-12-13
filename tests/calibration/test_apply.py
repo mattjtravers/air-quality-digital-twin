@@ -126,27 +126,14 @@ def test_reference_monitors_are_not_calibrated(fitted, settings):
 
 
 # @spec CAL-RUN-002
-def test_apply_run_writes_sensor_hours_and_calibrated_rows(fitted, settings, monkeypatch):
-    loaded = []
-    monkeypatch.setattr(
-        apply_module, "load_partitions", lambda c, u, uris: loaded.append(list(uris))
-    )
+def test_apply_run_writes_sensor_hours_and_calibrated_rows(fitted, settings):
     start, end = AS_OF - 30 * H, AS_OF - 20 * H
-    result = apply_calibrations(fitted, start, end, settings, conn=object())
+    result = apply_calibrations(fitted, start, end, settings)
     stored = read_partitioned(fitted, CALIBRATED_HOURLY)
     assert len(stored) == len(result)
     assert stored["hour"].min() == start and stored["hour"].max() == end - H
-    (uris,) = loaded
-    assert any("/calibration/calibrated_hourly/date=2026-09-18/" in u for u in uris)
-    assert any("/calibration/sensor_hourly/date=2026-09-18/" in u for u in uris)
-
-
-# @spec CAL-RUN-002
-def test_apply_run_without_conn_touches_the_archive_only(fitted, settings, monkeypatch):
-    monkeypatch.setattr(
-        apply_module, "load_partitions", lambda *a, **k: pytest.fail("must not load")
-    )
-    apply_calibrations(fitted, AS_OF - 3 * H, AS_OF - 1 * H, settings)
+    hourly = read_partitioned(fitted, SENSOR_HOURLY, date="2026-09-18")
+    assert not hourly.empty
 
 
 # @spec CAL-RUN-003
